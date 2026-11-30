@@ -18,6 +18,6 @@ abstract final class OhttpConstants {
   /// Default maximum total size of decrypted response headers.
   static const defaultMaxResponseHeaderBytes = 16384; // 16 KiB
 
-  /// Default maximum size of decrypted response body.
+  /// Default maximum size of the decrypted BHTTP response body.
   static const defaultMaxResponseBodyBytes = 10 * 1024 * 1024; // 10 MiB
 }

@@ -93,14 +93,14 @@ class OhttpFormatException extends OhttpException {
   const OhttpFormatException(super.message, {super.stackTrace});
 }
 
-/// Thrown when an HTTP response body cannot be decoded according to its
+/// Thrown when an HTTP response body cannot be decompressed according to its
 /// `content-encoding` header — the coding is not supported or the payload is malformed.
 class OhttpContentEncodingException extends OhttpException {
   /// The codings from the response's `content-encoding` header, lowercased and
   /// in wire order; unmodifiable and may contain several entries.
   final List<String> declaredContentCodings;
 
-  /// The original decoder error, if any.
+  /// The original decompressor error, if any.
   final Object? cause;
 
   OhttpContentEncodingException(
