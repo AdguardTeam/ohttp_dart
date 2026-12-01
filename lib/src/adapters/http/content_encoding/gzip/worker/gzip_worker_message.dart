@@ -1,4 +1,4 @@
-part of 'gzip_decompress_isolate.dart';
+part of '../isolate_gzip_content_decompressor.dart';
 
 /// Messages sent by the decompress worker isolate back to [_GzipWorkerConnection].
 
@@ -34,10 +34,26 @@ final class _SizeLimitExceededMessage implements _GzipWorkerMessage {
   });
 }
 
-/// Decompression failed; [message] is reported as a [FormatException].
+/// The gzip payload is malformed; [message] is reported as a [FormatException].
 final class _DecompressionFailedMessage implements _GzipWorkerMessage {
   final int id;
   final String message;
 
-  const _DecompressionFailedMessage(this.id, this.message);
+  const _DecompressionFailedMessage({
+    required this.id,
+    required this.message,
+  });
+}
+
+/// The worker hit an internal failure rather than a malformed payload.
+final class _UnexpectedDecompressionFailureMessage implements _GzipWorkerMessage {
+  final int id;
+  final Object error;
+  final StackTrace stackTrace;
+
+  const _UnexpectedDecompressionFailureMessage({
+    required this.id,
+    required this.error,
+    required this.stackTrace,
+  });
 }

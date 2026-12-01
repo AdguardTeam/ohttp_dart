@@ -1,4 +1,4 @@
-part of 'gzip_decompress_isolate.dart';
+part of '../isolate_gzip_content_decompressor.dart';
 
 /// Commands sent from the main isolate to the gzip worker isolate.
 sealed class _GzipWorkerCommand {

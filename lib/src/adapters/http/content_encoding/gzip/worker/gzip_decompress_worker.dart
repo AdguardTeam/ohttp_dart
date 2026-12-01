@@ -1,31 +1,39 @@
-part of 'gzip_decompress_isolate.dart';
+part of '../isolate_gzip_content_decompressor.dart';
 
 /// The worker-side entrypoint: receives commands and sends decompression results.
 abstract final class _GzipDecompressWorker {
-  static void run(SendPort receivePort) {
+  static void run(_GzipDecompressWorkerSetup setup) {
     final commandReceiver = ReceivePort();
 
-    receivePort.send(_WorkerReadyMessage(commandReceiver.sendPort));
+    setup.messagePort.send(_WorkerReadyMessage(commandReceiver.sendPort));
 
     commandReceiver.listen((Object? message) {
       final command = message! as _GzipWorkerCommand;
 
       switch (command) {
         case _GzipDecompressCommand(:final id, :final input, :final maxDecompressedBytes):
-          _decompress(receivePort, id, input, maxDecompressedBytes);
+          _decompress(setup, id, input, maxDecompressedBytes);
       }
     });
   }
 
-  static void _decompress(SendPort receivePort, int id, TransferableTypedData input, int maxDecompressedBytes) {
+  static void _decompress(
+    _GzipDecompressWorkerSetup setup,
+    int id,
+    TransferableTypedData input,
+    int maxDecompressedBytes,
+  ) {
     try {
-      final decompressed = decompressGzipWithLimit(input.materialize().asUint8List(), maxDecompressedBytes);
+      final decompressed = setup.decompressor.decompressWithLimit(
+        input.materialize().asUint8List(),
+        maxDecompressedBytes,
+      );
 
-      receivePort.send(
+      setup.messagePort.send(
         _BodyDecompressedMessage(id, TransferableTypedData.fromList(<TypedData>[decompressed])),
       );
     } on OhttpSizeLimitException catch (error) {
-      receivePort.send(
+      setup.messagePort.send(
         _SizeLimitExceededMessage(
           id: id,
           message: error.message,
@@ -34,9 +42,15 @@ abstract final class _GzipDecompressWorker {
         ),
       );
     } on FormatException catch (error) {
-      receivePort.send(_DecompressionFailedMessage(id, error.message));
-    } catch (error) {
-      receivePort.send(_DecompressionFailedMessage(id, error.toString()));
+      setup.messagePort.send(_DecompressionFailedMessage(id: id, message: error.message));
+    } catch (error, stackTrace) {
+      setup.messagePort.send(
+        _UnexpectedDecompressionFailureMessage(
+          id: id,
+          error: error,
+          stackTrace: stackTrace,
+        ),
+      );
     }
   }
 }
