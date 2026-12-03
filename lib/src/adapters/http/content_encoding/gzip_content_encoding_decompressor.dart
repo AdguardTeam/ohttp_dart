@@ -13,8 +13,8 @@ import 'gzip/isolate_gzip_content_decompressor.dart';
 ///
 /// Decodes `gzip` and the legacy `x-gzip`; `identity` or a missing header means
 /// no transformation, and the decoded response drops `content-encoding` and
-/// `content-length`. Other or stacked codings throw
-/// [OhttpContentEncodingException], as does malformed gzip input.
+/// `content-length`. Other or stacked codings are passed through unchanged;
+/// malformed gzip input throws [OhttpContentEncodingException].
 class GzipContentEncodingDecompressor implements ContentEncodingDecompressor {
   /// Default limit for a response body after gzip decompression.
   static const defaultMaxDecompressedBodyBytes = 20 * 1024 * 1024; // 20 MiB
@@ -106,17 +106,14 @@ class GzipContentEncodingDecompressor implements ContentEncodingDecompressor {
       return response;
     }
 
+    // Decode a sole gzip coding; all other codings pass through unchanged.
+    if (declaredCodings.length != 1 || !_isGzip(declaredCodings.single)) {
+      return response;
+    }
+
     // Nothing to decode: a coding can still be declared on a bodyless response.
     if (response.body.isEmpty) {
       return _responseWithDecodedBody(response, Uint8List(0));
-    }
-
-    if (declaredCodings.length != 1 || !_isGzip(declaredCodings.single)) {
-      throw OhttpContentEncodingException(
-        'Unsupported response content-encoding',
-        declaredContentCodings: declaredCodings,
-        stackTrace: StackTrace.current,
-      );
     }
 
     try {

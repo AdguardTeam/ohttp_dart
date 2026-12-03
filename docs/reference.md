@@ -164,8 +164,9 @@ final client = OhttpHttpClient.create(
   `OhttpSizeLimitException`.
 
 The decoder accepts `gzip` and the legacy `x-gzip`; `identity` or a
-missing header means no transformation. Any other or stacked coding, and
-malformed gzip input, throw `OhttpContentEncodingException`.
+missing header means no transformation. Any other or stacked coding is
+returned unchanged, including its `content-encoding` and `content-length`.
+Malformed gzip input throws `OhttpContentEncodingException`.
 
 ## Errors
 
@@ -191,7 +192,7 @@ try {
 | `OhttpCryptoException` | AES-GCM or HPKE failure (`cause`) |
 | `OhttpDecapsulationException` | OHTTP response decapsulation failed: response too short, or ciphertext too short for the GCM tag |
 | `OhttpFormatException` | Malformed BHTTP data: wrong framing indicator, truncated fields, or invalid varint |
-| `OhttpContentEncodingException` | The response declares a `content-encoding` the adapter cannot decode, or the payload is malformed (`declaredContentCodings`, `cause`) |
+| `OhttpContentEncodingException` | A gzip body is malformed or decompression failed (`declaredContentCodings`, `cause`) |
 | `OhttpSizeLimitException` | Response or request exceeds a configured limit (`limit`, `actualSize`) |
 | `OhttpNetworkException` | Network-level error: DNS failure, connection refused, and similar (`cause`) |
 | `OhttpTimeoutException` | The HTTP request exceeded a configured timeout (`timeout`, optional `url`); a subclass of `OhttpNetworkException` |

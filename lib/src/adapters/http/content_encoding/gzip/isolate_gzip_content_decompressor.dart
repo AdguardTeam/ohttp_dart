@@ -24,6 +24,7 @@ part 'worker/gzip_worker_message.dart';
 /// [FormatException]. If the isolate exits, the next [decompress] starts a new
 /// isolate.
 class IsolateGzipContentDecompressor implements GzipContentDecompressor {
+  /// Debug name of the worker isolate that inflates gzip bodies.
   static const String workerDebugName = 'ohttp-gzip-decompress';
 
   static const Duration _handshakeTimeout = Duration(seconds: 3);

@@ -94,7 +94,7 @@ class OhttpFormatException extends OhttpException {
 }
 
 /// Thrown when an HTTP response body cannot be decompressed according to its
-/// `content-encoding` header — the coding is not supported or the payload is malformed.
+/// `content-encoding` header — the payload is malformed or decompression failed.
 class OhttpContentEncodingException extends OhttpException {
   /// The codings from the response's `content-encoding` header, lowercased and
   /// in wire order; unmodifiable and may contain several entries.

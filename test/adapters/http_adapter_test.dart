@@ -753,22 +753,29 @@ void main() {
       );
     });
 
-    test('surfaces an unsupported content-coding from send', () async {
+    test('passes an unsupported content-coding through send', () async {
+      final codedBody = Uint8List.fromList(<int>[1, 2, 3]);
       final session = _StubSession(
         OhttpResponseData(
           statusCode: 200,
-          headers: const [(HttpHeaderNames.contentEncoding, 'br')],
-          body: Uint8List(1),
+          headers: const [
+            (HttpHeaderNames.contentEncoding, 'br'),
+            (HttpHeaderNames.contentLength, '3'),
+          ],
+          body: codedBody,
         ),
       );
       final client = OhttpHttpClient(session: session);
 
       addTearDown(client.close);
 
-      await expectLater(
-        client.send(Request('GET', Uri.parse('https://example.com/'))),
-        throwsA(isA<OhttpContentEncodingException>()),
-      );
+      final response = await client.send(Request('GET', Uri.parse('https://example.com/')));
+
+      expect(await response.stream.toBytes(), codedBody);
+      expect(response.statusCode, 200);
+      expect(response.headers[HttpHeaderNames.contentEncoding], 'br');
+      expect(response.headers[HttpHeaderNames.contentLength], '3');
+      expect(response.contentLength, codedBody.length);
     });
   });
 
