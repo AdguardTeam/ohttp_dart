@@ -84,7 +84,9 @@ ohttp_dart/
 │   └── stubs/gateway_stub.dart            # In-memory gateway stub with a fixed keypair
 ├── example/                               # Flutter demo app: OHTTP vs. direct
 ├── scripts/local_ohttp_gw/                # Local Go OHTTP gateway for manual gzip/proxy checks
-├── docs/plans/                            # Implementation plans
+├── docs/                                  # Reference and implementation plans
+│   ├── reference.md                       # API, configuration, errors, architecture, deps, tests
+│   └── plans/                             # Implementation plans
 ├── Makefile                               # ohttp-gw, ohttp-gw-direct, ohttp-gw-test targets
 ├── analysis_options.yaml                  # Lints, DCM rules, formatter settings
 ├── dcm_global.yaml                        # Pinned Dart Code Metrics version
@@ -311,8 +313,10 @@ The core has no knowledge of `package:http`; only
 - Defaults live in `OhttpConstants`; add a new default there rather than
   hardcoding a value in a call site.
 - Update `README.md` for public API and behaviour changes,
-  `example/README.md` for demo changes, `docs/plans/` for implementation
-  plans, and `CHANGELOG.md` for every observable change.
+  `docs/reference.md` for API, configuration, errors, architecture,
+  dependencies, and tests, `example/README.md` for demo changes,
+  `docs/plans/` for implementation plans, and `CHANGELOG.md` for every
+  observable change.
 - Never hardcode secrets or credentials. Fixed keys in tests are RFC
   test vectors or stub-only material and must be labelled as such.
 
