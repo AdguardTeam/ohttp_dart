@@ -1,358 +1,370 @@
 # AGENTS.md
 
-This file provides LLM agents with project context, commands, and contribution rules.
+## Table of Contents
+
+- [Project Overview](#project-overview)
+- [Technical Context](#technical-context)
+- [Project Structure](#project-structure)
+- [Build And Test Commands](#build-and-test-commands)
+- [Contribution Instructions](#contribution-instructions)
+- [Code Guidelines](#code-guidelines)
+    - [System Design](#system-design)
+    - [Architecture](#architecture)
+    - [Code Quality](#code-quality)
+    - [Testing](#testing)
+    - [Dependency Management](#dependency-management)
+    - [Configuration & Documentation](#configuration--documentation)
+    - [Other](#other)
 
 ## Project Overview
 
-ohttp_dart is a pure Dart implementation of Oblivious HTTP (OHTTP) client based on RFC 9458.
-It provides HPKE (Hybrid Public Key Encryption, RFC 9180) and BHTTP (Binary HTTP, RFC 9292)
-support without native dependencies. The library is transport-agnostic in its core, with an
-optional adapter for `package:http`.
+ohttp_dart is a pure Dart client for Oblivious HTTP (RFC 9458), with HPKE
+(RFC 9180) and Binary HTTP (RFC 9292) implemented from cryptographic
+primitives and without native dependencies. Dart and Flutter applications
+use it to send requests through a relay to a gateway without revealing
+client identity to the origin, through either a transport-agnostic core
+or a drop-in `package:http` client. The repository also contains a
+Flutter demo app and a local Go gateway used for manual verification.
 
 ## Technical Context
 
-| Field                | Value                                                                          |
-| -------------------- | ------------------------------------------------------------------------------ |
-| **Language**         | Dart 3.11.1+                                                                   |
-| **Crypto**           | `cryptography` 2.9.0 (pure Dart, no native dependencies)                       |
-| **HTTP Client**      | `http` 1.6.0 (optional adapter)                                                |
-| **Annotations**      | `meta` 1.17.0 (`@visibleForTesting`)                                           |
-| **Architecture**     | Transport-agnostic core + optional `package:http` adapter                      |
-| **Testing**          | `test` 1.25.6 + `kiri_check` 1.3.1 (property-based testing)                    |
-| **Linting**          | `lints` 3.0.0 + Dart Code Metrics (inline in `analysis_options.yaml`)          |
-| **Target Platforms** | iOS, macOS, Android, Windows                                                   |
-| **Formatter**        | `line-length: 120`, `require_trailing_commas` enabled                          |
-| **Strict analysis**  | `strict-casts: true`, `strict-raw-types: true`                                 |
-| **Version**          | 0.6.0                                                                          |
-| **Publish**          | Not published (`publish_to: none`)                                             |
+- **Language/Version**: Dart 3.11.1 (`^3.11.1` in `pubspec.yaml`) /
+  Flutter 3.41.4 (`.fvmrc`, used by the example app).
+- **Primary Dependencies**: `cryptography` 2.9.0 (pure Dart X25519,
+  HMAC, AES-GCM), `http` 1.6.0 (adapter), `meta` 1.17.0
+  (`@visibleForTesting`). The example app adds Flutter, `http` 1.6.0,
+  and `flutter_lints` 6.0.0 (dev).
+- **Storage**: N/A — in-memory TTL cache (`KeyConfigCache`) only; no
+  database or persistence.
+- **Testing**: `test` 1.25.6, `kiri_check` 1.3.1 (property-based and
+  fuzz tests).
+- **Target Platform**: Pure Dart library for iOS, macOS, Android, and
+  Windows. The example app builds for macOS, iOS, Android, and Windows;
+  the local gateway requires Go 1.25+.
+- **Project Type**: Library (package).
+- **Performance Goals**: N/A — not documented.
+- **Constraints**: Pure Dart with no native dependencies; one supported
+  cipher suite (DHKEM(X25519, HKDF-SHA256) + HKDF-SHA256 + AES-128-GCM);
+  the library is client-side only and ships no relay or gateway server;
+  the package is not published (`publish_to: none`).
+- **Scale/Scope**: N/A — a single client library;
+  `scripts/local_ohttp_gw/` is a development aid, not part of the
+  shipped package.
 
 ## Project Structure
 
-```
+```text
 ohttp_dart/
 ├── lib/
-│   ├── ohttp_dart.dart                   # Core library entry point (transport-agnostic)
-│   ├── http.dart                         # Optional package:http adapter entry point
+│   ├── ohttp_dart.dart                    # Core entry point (transport-agnostic exports)
+│   ├── http.dart                          # Optional package:http adapter entry point
 │   └── src/
-│       ├── bhttp.dart                    # Binary HTTP (RFC 9292)
-│       ├── bhttp_response_limits.dart    # Response size limits configuration
-│       ├── cipher_suite.dart             # Cipher suite constants
-│       ├── exceptions.dart               # Exception hierarchy
-│       ├── hpke.dart                     # HPKE Base Mode Sender (RFC 9180)
-│       ├── key_config_cache.dart         # TTL cache with single-flight for key configs
-│       ├── ohttp.dart                    # OHTTP encap/decap + KeyConfig (RFC 9458)
-│       ├── ohttp_constants.dart         # Centralized default values
-│       ├── ohttp_data.dart               # Request / response data types
-│       ├── ohttp_observer.dart           # Lifecycle event observer interface
-│       ├── ohttp_session.dart            # OHTTP session orchestrator
-│       ├── ohttp_transport.dart          # Transport abstraction interface
-│       ├── erasable_byte_array.dart       # Byte buffer that zeroes on erase(), guards post-erase reads
-│       └── adapters/
-│           └── http/
-│               ├── http_client_transport.dart   # HttpClientTransport implementation
-│               └── ohttp_http_client.dart       # OhttpHttpClient drop-in replacement
-├── test/                                  # Unit, adapter, and integration tests
-│   ├── bhttp_test.dart                    # Includes property-based tests (kiri_check)
-│   ├── erasable_byte_array_test.dart      # ErasableByteArray zeroing / post-erase guard
-│   ├── hpke_test.dart                     # RFC 9180 vectors + property-based tests (kiri_check)
-│   ├── key_config_cache_test.dart
-│   ├── ohttp_observer_test.dart          # Observer lifecycle tests
-│   ├── ohttp_session_test.dart
-│   ├── ohttp_test.dart
-│   ├── test_utils.dart
-│   ├── adapters/
-│   │   └── http_adapter_test.dart
-│   ├── integration/                       # End-to-end pipeline + fuzz tests
-│   │   ├── fuzz_test.dart                  # kiri_check property / fuzz tests
-│   │   ├── ohttp_pipeline_test.dart        # Full encapsulate → relay → decapsulate round trip
-│   │   └── pipeline_test_utils.dart        # Shared integration helpers
-│   └── stubs/
-│       └── gateway_stub.dart               # In-memory gateway stub
-├── example/                             # Flutter demo app: OHTTP vs. direct HTTP
-│   ├── lib/
-│   │   ├── main.dart                     # Two-path demo UI + state (OHTTP + direct)
-│   │   └── src/
-│   │       ├── relays.dart               # HttpClientTransport relay presets
-│   │       ├── log_entry.dart            # Log entry model (level, source, message)
-│   │       ├── log_observer.dart         # OhttpObserver -> on-screen log
-│   │       ├── log_panel.dart            # Color-coded, auto-scrolling log list
-│   │       ├── json_highlighter.dart     # Dependency-free JSON syntax highlighting
-│   │       ├── path_defaults.dart        # Method -> default echo path sync
-│   │       ├── privacy_facts.dart        # Echo-response privacy fact extraction
-│   │       ├── response_view.dart        # Status chip, meta line, highlighted body
-│   │       └── compare_view.dart         # OHTTP vs direct privacy comparison table
-│   ├── integration_test/                 # On-device integration tests (live network)
-│   ├── test/                             # Widget tests
-│   ├── android/, ios/, macos/, windows/  # Platform scaffolding
-│   └── pubspec.yaml                      # Depends on ohttp_dart via path: ../
-└── analysis_options.yaml                  # Linter rules, DCM config, formatter settings
+│       ├── bhttp.dart                     # Binary HTTP (RFC 9292)
+│       ├── bhttp_response_limits.dart     # Decrypted response size limits
+│       ├── cipher_suite.dart              # Cipher suite constants
+│       ├── erasable_byte_array.dart       # Byte buffer that zeroes on erase()
+│       ├── exceptions.dart                # Sealed OhttpException hierarchy
+│       ├── hpke.dart                      # HPKE Base Mode Sender (RFC 9180)
+│       ├── key_config_cache.dart          # TTL cache with single-flight for key configs
+│       ├── ohttp.dart                     # OHTTP encap/decap + KeyConfig (RFC 9458)
+│       ├── ohttp_constants.dart           # Default timeouts and size limits
+│       ├── ohttp_data.dart                # Request / response data types
+│       ├── ohttp_observer.dart            # Observer interface + OhttpRequestStage
+│       ├── ohttp_session.dart             # Session orchestrator
+│       ├── ohttp_transport.dart           # Transport abstraction interface
+│       ├── data/key_config_fetch_result.dart  # Key config bytes + max-age
+│       └── adapters/http/
+│           ├── http_client_transport.dart     # HttpClientTransport implementation
+│           ├── http_header_names.dart         # HTTP field name constants
+│           ├── ohttp_http_client.dart         # OhttpHttpClient drop-in replacement
+│           └── content_encoding/              # gzip options, decoder, isolate worker, sink
+├── test/                                  # Unit, adapter, integration, and fuzz tests
+│   ├── adapters/                          # package:http adapter and content-encoding tests
+│   ├── integration/                       # Hermetic pipeline + fuzz tests (pure Dart VM)
+│   └── stubs/gateway_stub.dart            # In-memory gateway stub with a fixed keypair
+├── example/                               # Flutter demo app: OHTTP vs. direct
+├── scripts/local_ohttp_gw/                # Local Go OHTTP gateway for manual gzip/proxy checks
+├── docs/plans/                            # Implementation plans
+├── Makefile                               # ohttp-gw, ohttp-gw-direct, ohttp-gw-test targets
+├── analysis_options.yaml                  # Lints, DCM rules, formatter settings
+├── dcm_global.yaml                        # Pinned Dart Code Metrics version
+└── .fvmrc                                 # Flutter version used by FVM
 ```
-
-### Core Concepts
-
-- **OHTTP (RFC 9458)**: Oblivious HTTP protocol for privacy-preserving requests via a relay to a gateway
-- **HPKE (RFC 9180)**: Hybrid Public Key Encryption used for request encryption
-- **BHTTP (RFC 9292)**: Binary HTTP format for serializing HTTP messages
-- **Cipher Suite**: DHKEM(X25519, HKDF-SHA256) + HKDF-SHA256 + AES-128-GCM
-- **Key Config TTL**: Cache key configurations with configurable TTL (default 1 hour)
-- **Transport Abstraction**: Core library defines interfaces, no hard dependency on HTTP client
 
 ## Build And Test Commands
 
-All commands use FVM (Flutter Version Management) for Dart SDK management.
+- **Setup**: `fvm dart pub get`
+- **Analyze**: `fvm dart analyze --fatal-warnings --fatal-infos`
+- **DCM analyze**: `dcm analyze lib` (version pinned in `dcm_global.yaml`)
+- **Format check**: `fvm dart format --output=none --set-exit-if-changed`
+  with the changed Dart files
+- **Format fix**: `fvm dart format <changed Dart files>`
+- **Test all**: `fvm dart test`
+- **Test one file**: `fvm dart test test/<area>_test.dart`
+- **Test integration suite**: `fvm dart test test/integration/`
+- **Example app**: `cd example && fvm flutter pub get`, then
+  `fvm flutter run -d macos`
+- **Local OHTTP gateway**: `make ohttp-gw`, `make ohttp-gw-direct`,
+  `make ohttp-gw-test` (requires Go 1.25+; targets run
+  `scripts/local_ohttp_gw`)
+- **Build**: no build step — the package has no code generation;
+  `fvm dart pub get` plus analysis is the verification.
 
-### Setup
-
-| Command              | Purpose                                    |
-| -------------------- | ------------------------------------------ |
-| `fvm dart pub get`   | Install dependencies                       |
-| `dart pub get`       | Alternative without FVM                    |
-
-### Testing
-
-| Command                                                        | Purpose                        |
-| -------------------------------------------------------------- | ------------------------------ |
-| `fvm dart test test/<file>_test.dart`                          | Run specific test file         |
-| `dart test test/<file>_test.dart`                              | Alternative without FVM        |
-| `fvm dart test`                                                | Run all tests                  |
-| `mcp_dart_sdk_mcp__mcp__dart_sdk_mcp__run_tests`               | Run tests via MCP (preferred)  |
-
-Use MCP tools when available for better integration and output handling.
-
-### Code Quality
-
-| Command                        | Purpose                                                      |
-| ------------------------------ | ------------------------------------------------------------ |
-| `fvm dart analyze`             | Run Dart analyzer with `--fatal-warnings --fatal-infos`     |
-| `dart analyze`                 | Alternative without FVM                                      |
-| `mcp_dcm_mcp_serve_dcm_analyze`| Dart Code Metrics analysis (preferred)                       |
-| `fvm dart format <file>.dart`  | Format specific file                                         |
-| `dart format <file>.dart`      | Alternative without FVM                                      |
-| `mcp_dcm_mcp_serve_dcm_format` | Format via DCM (preferred, always specify `roots` parameter) |
-
-**Formatting:** Always format changed files before committing. Use MCP tools when available.
-
-### Dart MCP Tools (Agent Use)
-
-Prefer MCP tools over shell commands when available:
-
-| Tool                                              | Purpose                                      |
-| ------------------------------------------------- | -------------------------------------------- |
-| `mcp_dart_sdk_mcp__mcp__dart_sdk_mcp__format`     | Format files (preferred, specify `paths`)    |
-| `mcp_dcm_mcp_serve_dcm_analyze`                   | Analyze entire project with DCM              |
-| `mcp_dcm_mcp_serve_dcm_format`                    | Format files with DCM                        |
-| `mcp_dart_sdk_mcp__mcp__dart_sdk_mcp__pub`        | Pub commands (add, get, remove, upgrade)      |
-| `mcp_dart_sdk_mcp__mcp__dart_sdk_mcp__hover`      | Get docs/type info at position               |
-
-### Code Generation
-
-This project does not use code generation tools (no `build_runner`, `freezed`, etc.).
-
-### Localization
-
-This project does not include localization.
+Dart and DCM MCP tools, when an agent runtime exposes them, wrap the same
+commands; the commands above are authoritative.
 
 ## Contribution Instructions
 
-### Before Making Changes
+- You MUST verify changed code with the analyzer, DCM, and formatter.
 
-1. Run `fvm dart pub get` to ensure dependencies are up to date.
-2. Review the architecture: core library is transport-agnostic, adapters are optional.
-3. Use MCP tools when available, otherwise use FVM commands. Do not invent ad hoc shell commands.
-4. Follow RFC specifications for cryptographic and protocol implementations.
-5. If the required workflow is missing or broken, stop and report — do not invent unsupported paths.
+  Use the following commands:
+    - `fvm dart analyze --fatal-warnings --fatal-infos` to check for
+      type and lint errors
+    - `dcm analyze lib` to check the Dart Code Metrics rules
+    - `fvm dart format --output=none --set-exit-if-changed <files>`
+      to check formatting
+    - `fvm dart format <files>` to fix formatting
 
-### After Making Changes
+- You MUST delete files that your change makes dead: if a file is no
+  longer referenced anywhere after the change, remove it and every
+  leftover reference to it (imports, tests, constants).
 
-1. **Analyze** — use `mcp_dcm_mcp_serve_dcm_analyze` (preferred) or `fvm dart analyze`. Zero warnings/infos required.
-2. **Format** — use MCP tools (preferred) or `fvm dart format <file>.dart`. Format all changed files.
-3. **Test** — run relevant tests with `fvm dart test test/<file>_test.dart` or MCP equivalent.
-4. **Validate** — ensure all tests pass and analyzer reports no issues.
+- You MUST update the tests for changed code, and add a regression test
+  when fixing a bug.
 
-### Dependencies
+- You MUST run `fvm dart test` and make the full suite pass before
+  declaring a task done.
 
-- Use **exact versions without caret** (e.g., `http: 1.6.0` not `http: ^1.6.0`).
-- Sort alphabetically (SDK dependencies first, then third-party).
+- You MUST record every observable change (new API, behaviour change,
+  bug fix) in `CHANGELOG.md`, following its existing version-heading
+  format, and bump the version in `pubspec.yaml` only when the task
+  calls for a release.
 
-## Testing Requirements
+- You MUST update `README.md`, `example/README.md`, and the affected
+  pages under `docs/` when a change affects what they describe.
 
-Tests are **mandatory** for all non-trivial logic.
+- When the project structure changes, you MUST update the Project
+  Structure section of this file.
 
-Primary command: `fvm dart test test/<file>_test.dart` or MCP equivalent.
+- If a prompt asks for a refactoring or improvement, capture the
+  resulting rule in the relevant Code Guidelines section of this file.
 
-### When Agents Must Run Tests
+- After completing a task, you MUST verify the written code against the
+  Code Guidelines in this file.
 
-Run tests after any change to:
+- When working in a subdirectory that has its own `AGENTS.md`, you MUST
+  read and follow it; local files extend this root file and do not
+  replace it.
 
-- OHTTP encapsulation/decapsulation logic (`lib/src/ohttp.dart`)
-- HPKE encryption (`lib/src/hpke.dart`)
-- BHTTP serialization/parsing (`lib/src/bhttp.dart`)
-- Key config caching (`lib/src/key_config_cache.dart`)
-- Session orchestration (`lib/src/ohttp_session.dart`)
-- Observer events (`lib/src/ohttp_observer.dart`)
-- Transport implementations (`lib/src/adapters/**`)
+- If the required workflow is missing or broken, you MUST stop and
+  report the problem; do not invent unsupported commands or paths.
 
-### When Agents Must Write or Update Tests
+## Code Guidelines
 
-Write or update tests when:
+### System Design
 
-- Adding or modifying any public API method
-- Fixing a bug (write a regression test that reproduces the bug)
-- Changing cryptographic implementations (verify against RFC test vectors)
-- Modifying data serialization formats
-- Adding or changing observer lifecycle events
+This package is consumed by other code; design for the consumer, not for
+the demo app.
 
-**Test location**: unit tests mirror `lib/` (e.g. `test/hpke_test.dart` ↔ `lib/src/hpke.dart`); adapter tests live in `test/adapters/`, end-to-end and fuzz tests in `test/integration/`, and shared gateway stubs in `test/stubs/`.
+- Never access the filesystem or environment from library code. Network
+  access happens only through an injected `OhttpTransport`; the caller
+  owns the `http.Client`.
+- Keep the public API stable and explicit: `lib/ohttp_dart.dart` exports
+  the core, and `lib/http.dart` exports the `package:http` adapter.
+  Files under `lib/src/` are internal — never export them directly from
+  a new entry point.
+- Keep the dependency footprint minimal; prefer `dart:` libraries and
+  existing dependencies over adding packages.
+- Do not mutate global state. Sessions, caches, observers, and
+  decompressors are per-instance; no singleton is shared between
+  consumers.
+- Provide complete type definitions; the package compiles under
+  `strict-casts: true` and `strict-raw-types: true`.
+- Document every public class, member, and typedef with a `///` doc
+  comment (`public_member_api_docs` is enabled); consumers must not need
+  to read source code.
+- Handle errors by throwing a specific `OhttpException` subtype and let
+  the caller decide how to recover.
 
-**Coverage expectation**: Maintain high test coverage for cryptographic and protocol logic.
+### Architecture
 
-## Code Style Requirements
+- **Separation of Concerns** — protocol encoding, cryptography,
+  orchestration, and transport adapters each live in their own module.
+- **Single Responsibility Principle** — one protocol concern or one
+  adapter per file.
+- **Dependency Direction** — dependencies point from adapters and
+  orchestration toward the protocol core; the core never imports the
+  adapter.
+- **Explicit Boundaries** — the public surface is the two entry point
+  libraries; `src/` is internal.
+- **Data Flow Clarity** — every request follows the same
+  cache → BHTTP → HPKE → relay → decapsulation → BHTTP path in
+  `OhttpSession`.
+- **Minimize Coupling, Maximize Cohesion** — transports are replaced
+  through `OhttpTransport`; observers are optional and isolated by
+  `notifySafe()`.
+- **Make Invalid States Impossible** — sealed exceptions, validated
+  constructors, and size limits checked before decoding.
+- **Observability Built-in** — `OhttpObserver` reports lifecycle events
+  for every stage.
+- **Keep It Boring** — follow the RFC text and established patterns
+  instead of clever shortcuts.
 
-### Formatting
+Layers, from the public surface to the primitives:
 
-- **Line length**: 120 characters
-- **Trailing commas**: Required (`require_trailing_commas: true`)
-- **Strict mode**: `strict-casts: true`, `strict-raw-types: true`
+| Layer | Responsibility | Examples |
+| --- | --- | --- |
+| Entry points | Public exports only | `lib/ohttp_dart.dart`, `lib/http.dart` |
+| Adapter | http client, transport, content coding | `adapters/http/ohttp_http_client.dart` |
+| Orchestration | Session pipeline, cache, observer, transport contract | `ohttp_session.dart`, `key_config_cache.dart` |
+| Protocol core | OHTTP, HPKE, BHTTP, constants, exceptions | `ohttp.dart`, `hpke.dart`, `bhttp.dart` |
+| Primitives | Pure Dart crypto from `cryptography` | `cipher_suite.dart`, `erasable_byte_array.dart` |
 
-### Documentation
+```text
+consumer code / example app
+     ↓
+OhttpHttpClient (adapter) → ContentEncodingOptions, gzip decoding
+     ↓
+OhttpSession → KeyConfigCache
+     ↓                 ↓
+OhttpTransport (interface) ← HttpClientTransport
+     ↓
+OHTTP + HPKE + BHTTP core (pure Dart)
+```
 
-- **RFC references**: Cite RFC section numbers in comments for protocol-specific code
-- **Test vectors**: Document RFC test vector sources in test files
+The core has no knowledge of `package:http`; only
+`lib/src/adapters/http/**` imports it.
 
-### Naming Conventions
+### Code Quality
 
-- Follow standard Dart naming conventions
-- Use clear, descriptive names for cryptographic operations
-- Prefix private members with underscore
+- Formatting is enforced: 120-character page width, preserved trailing
+  commas, single quotes, and `const` where possible
+  (`analysis_options.yaml`).
+- Follow the DCM `member-ordering` and `parameters-ordering` rules; they
+  define where static members, constructors, fields, and methods go.
+- Documentation: `///` doc comments on every public member, RFC section
+  references in protocol code (for example `RFC 9458 §4.6.2`), and
+  comments that state contracts rather than restating implementation.
+- Static analysis is a gate: keep
+  `fvm dart analyze --fatal-warnings --fatal-infos` and
+  `dcm analyze lib` at zero issues. Do not weaken or disable rules in
+  `analysis_options.yaml` to silence a finding.
+- Error handling: throw a specific subclass of the sealed
+  `OhttpException`; include useful fields (`statusCode`, `limit`,
+  `actualSize`, `cause`) and never swallow errors. Observer callback
+  errors are the only exceptions suppressed, via `notifySafe()`.
+- Naming: standard Dart conventions, private members prefixed with `_`.
+  Use the RFC 9458 terms precisely — the client POSTs to the **relay**,
+  while key configuration and decapsulation belong to the **gateway**.
+- Imports: keep `directives_ordering`; import library files with
+  `package:` URIs (`avoid_relative_lib_imports`); `lib/src/` files must
+  not import `lib/http.dart`.
 
-### Error Handling
+### Testing
 
-The library uses a sealed exception hierarchy:
+- Test files mirror `lib/`: `lib/src/hpke.dart` ↔ `test/hpke_test.dart`;
+  `lib/src/adapters/**` ↔ `test/adapters/**`; end-to-end and fuzz tests
+  live in `test/integration/`; shared stubs live in `test/stubs/`.
+- Maintain high coverage for cryptographic and protocol logic. HPKE,
+  BHTTP, and OHTTP behaviour is checked against RFC test vectors
+  (RFC 9180 Appendix A.1, RFC 5869, RFC 9458, RFC 9292) in addition to
+  property-based tests.
+- Mock at the transport boundary: use `MockClient` from
+  `package:http/testing.dart` and the fixed keypair in
+  `test/stubs/gateway_stub.dart`.
+  `HttpClientTransport.insecureForTesting` exists only for tests and
+  MUST NOT be called from production code.
+- Tests under `test/integration/` are hermetic pure-Dart VM tests, not
+  Flutter `integration_test/` device tests; they use no sockets.
+- Keep `kiri_check` seeds fixed (`seed: 42`) so failures reproduce;
+  raise `maxExamples` only for exploratory runs.
+- Every new public API method needs a test; every bug fix needs a
+  regression test.
+- Run `fvm dart test` before declaring work complete; a failing
+  cryptographic test is a stop signal, not a reason to change the vector.
 
-- `OhttpException` (sealed base) — base for all library exceptions
-- `OhttpConfigException` — invalid configuration parameters (wrong URL scheme, invalid timeouts, negative limits)
-- `OhttpKeyConfigException` — malformed KeyConfig binary data
-- `OhttpUnsupportedSuiteException` — unsupported KEM/KDF/AEAD cipher suite
-- `OhttpGatewayException` — gateway returned non-2xx response to a key config request (includes `statusCode`; no cache invalidation, no retry)
-- `OhttpRelayException` — relay returned non-2xx response (triggers cache invalidation, includes `statusCode`)
-- `OhttpCryptoException` — cryptographic operation failure (AEAD auth, HPKE errors; includes optional `cause`)
-- `OhttpDecapsulationException` — OHTTP response decapsulation failure
-- `OhttpFormatException` — malformed BHTTP data (wrong framing, invalid status code)
-- `OhttpSizeLimitException` — response/request exceeds configured size limits (includes `limit` and `actualSize`)
-- `OhttpNetworkException` — network-level error (DNS, connection, etc.; includes optional `cause`)
-- `OhttpTimeoutException` — HTTP request exceeded configured timeout (includes `timeout` duration and optional `url`)
-- `OhttpRequestAbortedException` — intentional client-side request cancellation (`http.RequestAbortedException`); a direct sibling of `OhttpNetworkException` (not a subtype) so cancellations stay type-distinguishable from network errors (includes optional `cause`)
+### Dependency Management
 
-## Security Considerations
+- **Pin all dependency versions explicitly** — write `http: 1.6.0`,
+  never `^1.6.0` (enforced by the DCM `prefer-pinned-version-syntax`
+  rule).
+- Sort dependencies alphabetically, SDK dependencies first, then
+  third-party.
+- **Prefer vanilla solutions** — use `dart:` libraries when they solve
+  the problem; add a package only for significant value.
+- **Minimize dependency count** — every transitive dependency burdens
+  consumers of this library; justify each addition.
+- **Reputable sources only** and **latest stable version** — check the
+  registry instead of copying version numbers from memory.
+- The example app depends on the library through `path: ../` and uses
+  `flutter_lints` 6.0.0.
 
-This library handles cryptographic operations. Follow these rules:
+### Configuration & Documentation
 
-1. **Never** use random values without verification against RFC test vectors
-2. **Never** modify HPKE or OHTTP implementations without extensive testing
-3. **Always** validate input data before processing (nonces, keys, ciphertext)
-4. **Always** use constant-time operations for sensitive comparisons
-5. **Document** security assumptions and limitations
+- The library has no config files or environment variables: all
+  configuration is passed to constructors (`OhttpSession`,
+  `HttpClientTransport`, `KeyConfigCache`, `OhttpHttpClient`,
+  `ContentEncodingOptions`).
+- Environment variables exist only for the example app and local
+  gateway: `example/config/dev_local_ohttp.env` (`OHTTP_RELAY_URL`,
+  `OHTTP_KEY_CONFIG_URL`). Do not add library-level environment lookups.
+- Defaults live in `OhttpConstants`; add a new default there rather than
+  hardcoding a value in a call site.
+- Update `README.md` for public API and behaviour changes,
+  `example/README.md` for demo changes, `docs/plans/` for implementation
+  plans, and `CHANGELOG.md` for every observable change.
+- Never hardcode secrets or credentials. Fixed keys in tests are RFC
+  test vectors or stub-only material and must be labelled as such.
 
-## Validation Requirements
+### Other
 
-### Definition of Done
+- **Validation order**: choose the narrowest relevant check first, then
+  always run the full gate with `fvm dart test`.
 
-A task is complete **only** when all of the following are true:
+    | Change type | Focused action |
+    | --- | --- |
+    | Any Dart code | `fvm dart analyze --fatal-warnings --fatal-infos` and `dcm analyze lib` |
+    | Protocol logic (OHTTP, HPKE, BHTTP) | `fvm dart test` |
+    | Cryptographic changes | verify against RFC test vectors, then `fvm dart test` |
+    | Observer events | `fvm dart test test/ohttp_observer_test.dart` |
+    | Adapter or transport code | `fvm dart test test/adapters/` |
+    | Public API | update the doc comment, then run `fvm dart test` |
 
-1. All acceptance criteria are satisfied.
-2. Code passes analyzer with zero warnings/infos.
-3. All relevant tests pass.
-4. Code is properly formatted.
-5. Public APIs have documentation.
-6. No unresolved security concerns exist.
-
-### Self-Validation Flow
-
-After completing implementation, execute this flow **before** declaring the task done:
-
-1. **Re-read** the task requirements or specification.
-2. **Check** every acceptance criterion — confirm it is satisfied.
-3. **Run** `fvm dart analyze` — must report zero issues.
-4. **Run** relevant tests — all must pass.
-5. **Format** all changed files.
-6. **Review** cryptographic implementations against RFC specifications if applicable.
-
-### Agent Validation Trigger Rules
-
-| Change Type                        | Required Commands                          |
-| ---------------------------------- | ------------------------------------------ |
-| Any Dart code                      | `fvm dart analyze`                         |
-| Protocol logic (OHTTP, HPKE, BHTTP)| `fvm dart test` (full test suite)          |
-| Public API changes                 | Update documentation + run tests           |
-| Cryptographic changes              | Verify against RFC test vectors            |
-| Observer event changes             | Run `ohttp_observer_test.dart`             |
-
-### Failure Handling
-
-- **Fixable failures**: Fix and rerun the validation.
-- **Cryptographic test failures**: Stop immediately. Do not modify test vectors without expert review.
-- **Spec contradicts RFC**: Report the deviation and request clarification.
-- **Observer test failures**: Observer must never throw; check `notifySafe()` error suppression.
-
-## AGENTS.md Files Rules
-
-- This root file defines global project rules.
-- A local `AGENTS.md` inside a subdirectory (e.g., `lib/src/`) captures area-specific constraints.
-- Read and follow a local `AGENTS.md` only when working in that area.
-- Local instructions extend this root file; they do not replace or duplicate it.
-
-## Known Patterns and Conventions
-
-### Transport Abstraction
-
-The core library defines `OhttpTransport` interface. Implementations:
-- `HttpClientTransport` — uses `package:http`
-- Custom implementations can wrap any HTTP client
-
-### Key Config Caching
-
-- `KeyConfigCache` provides TTL-based caching with single-flight requests
-- Default TTL: 1 hour
-- Cache invalidation occurs on `OhttpRelayException` (4xx/5xx responses)
-
-### Session Management
-
-- `OhttpSession` orchestrates the full request/response pipeline
-- Each session owns its transport and cache instances
-- Sessions are NOT thread-safe by default (use external synchronization if needed)
-- Sessions accept an optional `OhttpObserver` for lifecycle event notifications
-- When `retryOnRelayError` is `true` (the default), a single automatic retry is performed
-  after an `OhttpRelayException`: the cache is invalidated, a fresh config is fetched,
-  and the request is re-sent once
-
-### Observer Pattern
-
-- `OhttpObserver` provides lifecycle event hooks (abstract class with no-op default methods)
-- Events: `onKeyConfigFetched`, `onKeyConfigCacheHit`, `onPostToRelay`, `onDecapsulationError`, `onRelayError`, `onCacheInvalidated`, `onEncapsulationError`, `onRelayRetry`, `onRoundTripCompleted`
-- Observer errors are suppressed via `notifySafe()` — they must not affect the OHTTP pipeline
-- Observer is optional and nullable throughout the API
-- **Security**: observer callbacks must never receive or log cryptographic material (keys, nonces, shared secrets), raw inner request/response bodies, or plaintext headers — only lifecycle signals (success/failure events) and safe metadata (status codes, error types) are permitted
-
-### Data Types
-
-- `OhttpRequestData` — represents an HTTP request to send through OHTTP
-- `OhttpResponseData` — represents the decrypted HTTP response
-- Both are immutable data classes
-
-### Error Handling
-
-- `OhttpGatewayException` — gateway returned non-2xx for key config fetch
-- `OhttpRelayException` — relay returned error (cache invalidated automatically)
-- `OhttpDecapsulationException` — failed to decrypt response
-- `OhttpFormatException` — malformed BHTTP data (wrong framing, invalid status)
-- `OhttpCryptoException` — AES-GCM / HPKE crypto failure
-- `OhttpSizeLimitException` — response body or encrypted payload too large
-- `OhttpTimeoutException` — request timed out (subclass of `OhttpNetworkException`)
-- All exceptions extend sealed `OhttpException` — catch with one handler
-
-## References
-
-- [RFC 9458 — Oblivious HTTP](https://www.ietf.org/rfc/rfc9458.html)
-- [RFC 9180 — HPKE](https://www.ietf.org/rfc/rfc9180.html)
-- [RFC 9292 — Binary HTTP](https://www.ietf.org/rfc/rfc9292.html)
-- [cryptography package](https://pub.dev/packages/cryptography)
+- **Security**: never change HPKE, OHTTP, or BHTTP implementations
+  without RFC test vectors; never use random values without verifying
+  them against RFC test vectors; validate all input (keys, nonces,
+  lengths) before use; use constant-time operations for sensitive
+  comparisons; document security assumptions.
+- **Observer safety**: callbacks may receive only lifecycle signals and
+  safe metadata (error `Type`, HTTP status code, stage, elapsed
+  duration). Never pass keys, nonces, shared secrets, plaintext headers,
+  or request/response bodies, and never log them.
+- **Observer failures**: an observer must never throw into the pipeline;
+  all callbacks go through `notifySafe()`, which suppresses errors. When
+  an observer test fails, check that the callback is wrapped in
+  `notifySafe()`.
+- **Lifecycle events**: `onKeyConfigFetched`, `onKeyConfigCacheHit`,
+  `onPostToRelay`, `onDecapsulationError`, `onRelayError`,
+  `onCacheInvalidated`, `onEncapsulationError`, `onRelayRetry`,
+  `onRoundTripCompleted`, `onRequestAborted` (with `OhttpRequestStage`).
+- **Retry policy**: with `retryOnRelayError` (default `true`), an
+  `OhttpRelayException` invalidates the cache, fetches a fresh key
+  config, and retries once. An aborted request
+  (`OhttpRequestAbortedException`) is never retried and does not
+  invalidate the cache.
+- **Exception hierarchy**: `OhttpConfigException`,
+  `OhttpKeyConfigException`, `OhttpUnsupportedSuiteException`,
+  `OhttpGatewayException`, `OhttpRelayException`, `OhttpCryptoException`,
+  `OhttpDecapsulationException`, `OhttpFormatException`,
+  `OhttpContentEncodingException`, `OhttpSizeLimitException`,
+  `OhttpNetworkException`, `OhttpTimeoutException`,
+  `OhttpRequestAbortedException`.
+- **Commit style**: short conventional prefixes as used in history
+  (`feat:`, `refactor:`, `docs:`, `fix:`).
+- **Feedback loop**: if an agent makes the same type of error twice,
+  identify the pattern, formulate a rule that prevents it, and add that
+  rule to this file.
+- **References**: [RFC 9458](https://www.ietf.org/rfc/rfc9458.html),
+  [RFC 9180](https://www.ietf.org/rfc/rfc9180.html),
+  [RFC 9292](https://www.ietf.org/rfc/rfc9292.html),
+  [cryptography package](https://pub.dev/packages/cryptography).
