@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:http/http.dart';
+import 'package:meta/meta.dart';
 
 import 'package:ohttp_dart/src/bhttp_response_limits.dart';
 import 'package:ohttp_dart/src/key_config_cache.dart';
@@ -7,6 +10,10 @@ import 'package:ohttp_dart/src/ohttp_data.dart';
 import 'package:ohttp_dart/src/ohttp_observer.dart';
 import 'package:ohttp_dart/src/ohttp_session.dart';
 
+import 'content_encoding/content_encoding_decompressor.dart';
+import 'content_encoding/content_encoding_options.dart';
+import 'content_encoding/gzip/gzip_content_coding_constants.dart';
+import 'content_encoding/gzip_content_encoding_decompressor.dart';
 import 'http_client_transport.dart';
 import 'http_header_names.dart';
 
@@ -27,17 +34,29 @@ class OhttpHttpClient extends BaseClient {
 
   final OhttpSession _session;
   final Client? _closeWith;
+  final ContentEncodingOptions _contentEncodingOptions;
+  final ContentEncodingDecompressor? _decompressor;
 
   /// Creates an OHTTP-aware HTTP client backed by [session].
   ///
   /// When [closeWith] is supplied, [close] delegates to that client;
-  /// otherwise [close] is a no-op, leaving lifecycle management to the
-  /// caller's DI layer.
+  /// otherwise closing is a no-op.
+  ///
+  /// [contentEncodingOptions] defines the `accept-encoding` of the inner
+  /// request and the gzip decoder created by this client for `content-encoding`
+  /// response bodies.
   OhttpHttpClient({
     required OhttpSession session,
     Client? closeWith,
+    ContentEncodingOptions contentEncodingOptions = const ContentEncodingOptions(),
   }) : _session = session,
-       _closeWith = closeWith;
+       _closeWith = closeWith,
+       _contentEncodingOptions = contentEncodingOptions,
+       _decompressor = contentEncodingOptions.autoUncompress
+           ? GzipContentEncodingDecompressor(
+               maxDecompressedBodyBytes: contentEncodingOptions.maxDecompressedBodyBytes,
+             )
+           : null;
 
   /// Creates a fully wired [OhttpHttpClient] from raw parameters.
   ///
@@ -54,6 +73,7 @@ class OhttpHttpClient extends BaseClient {
     bool retryOnRelayError = true,
     int maxEncryptedResponseBytes = OhttpConstants.defaultMaxEncryptedResponseBytes,
     BhttpResponseLimits decryptedResponseLimits = const BhttpResponseLimits(),
+    ContentEncodingOptions contentEncodingOptions = const ContentEncodingOptions(),
   }) {
     final transport = HttpClientTransport(
       client: client,
@@ -76,29 +96,42 @@ class OhttpHttpClient extends BaseClient {
       decryptedResponseLimits: decryptedResponseLimits,
     );
 
-    return OhttpHttpClient(session: session, closeWith: client);
+    return OhttpHttpClient(
+      session: session,
+      closeWith: client,
+      contentEncodingOptions: contentEncodingOptions,
+    );
   }
+
+  bool _closed = false;
+
+  /// The decompressor for response bodies, or `null` when
+  /// [ContentEncodingOptions.autoUncompress] is `false`.
+  @visibleForTesting
+  ContentEncodingDecompressor? get contentEncodingDecompressor => _decompressor;
 
   @override
   Future<StreamedResponse> send(BaseRequest request) async {
+    if (_closed) {
+      throw ClientException('HTTP request failed. Client is already closed.', request.url);
+    }
+
     final url = request.url;
 
     final headers = <(String, String)>[];
     final host = _buildHost(url);
 
-    var hasHost = false;
-    request.headers.forEach((name, value) {
-      headers.add((name, value));
+    request.headers.forEach((name, value) => headers.add((name, value)));
 
-      // `dart:io` injects `host` at the transport layer, which the encrypted
-      // inner request never reaches. Fall back to the URL when it is missing.
-      if (name.toLowerCase() == HttpHeaderNames.host) {
-        hasHost = true;
-      }
-    });
+    // `dart:io` injects `host` at the transport layer, which the encrypted
+    // inner request never reaches. Fall back to the URL when it is missing.
 
-    if (!hasHost) {
+    if (!request.headers.containsKey(HttpHeaderNames.host)) {
       headers.add((HttpHeaderNames.host, host));
+    }
+
+    if (_contentEncodingOptions.requestGzip && !request.headers.containsKey(HttpHeaderNames.acceptEncoding)) {
+      headers.add((HttpHeaderNames.acceptEncoding, GzipContentCodingConstants.gzip));
     }
 
     final body = await request.finalize().toBytes();
@@ -113,19 +146,27 @@ class OhttpHttpClient extends BaseClient {
     );
 
     final responseData = await _session.send(requestData);
+    // Decompress the body per its content-encoding; a null decompressor leaves the response unchanged.
+    final decompressedResponse = await _decompressor?.decompress(responseData) ?? responseData;
 
     return StreamedResponse(
-      ByteStream.fromBytes(responseData.body),
-      responseData.statusCode,
-      contentLength: responseData.body.length,
+      ByteStream.fromBytes(decompressedResponse.body),
+      decompressedResponse.statusCode,
+      contentLength: decompressedResponse.body.length,
       headers: {
-        for (final (name, value) in responseData.headers) name: value,
+        for (final (name, value) in decompressedResponse.headers) name: value,
       },
     );
   }
 
   @override
   void close() {
+    if (_closed) {
+      return;
+    }
+
+    _closed = true;
+    _decompressor?.dispose();
     _closeWith?.close();
   }
 

@@ -3,6 +3,10 @@
 /// Field names are case-insensitive
 /// ([RFC 9110 §5.1](https://www.rfc-editor.org/rfc/rfc9110#section-5.1)).
 abstract final class HttpHeaderNames {
+  /// The `accept-encoding` field name, which lists the content codings the
+  /// inner request accepts.
+  static const acceptEncoding = 'accept-encoding';
+
   /// The `cache-control` field name, which carries the key config cache
   /// directives.
   static const cacheControl = 'cache-control';
