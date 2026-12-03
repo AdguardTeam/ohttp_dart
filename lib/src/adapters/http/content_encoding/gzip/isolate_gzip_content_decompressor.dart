@@ -24,9 +24,9 @@ part 'worker/gzip_worker_message.dart';
 /// [FormatException]. If the isolate exits, the next [decompress] starts a new
 /// isolate.
 class IsolateGzipContentDecompressor implements GzipContentDecompressor {
-  static const Duration _handshakeTimeout = Duration(seconds: 3);
+  static const String workerDebugName = 'ohttp-gzip-decompress';
 
-  static const String _workerDebugName = 'ohttp-gzip-decompress';
+  static const Duration _handshakeTimeout = Duration(seconds: 3);
 
   static int _validateMaxDecompressedBytes(int value) {
     if (value <= 0) {
@@ -95,7 +95,7 @@ class IsolateGzipContentDecompressor implements GzipContentDecompressor {
       messagePort: messagePort,
       decompressor: _decompressor,
     ),
-    debugName: _workerDebugName,
+    debugName: workerDebugName,
     onExit: exitPort,
   );
 
