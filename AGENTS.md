@@ -87,7 +87,7 @@ ohttp_dart/
 ├── docs/                                  # Reference and implementation plans
 │   ├── reference.md                       # API, configuration, errors, architecture, deps, tests
 │   └── plans/                             # Implementation plans
-├── Makefile                               # ohttp-gw, ohttp-gw-direct, ohttp-gw-test targets
+├── Makefile                               # ohttp-gw target
 ├── analysis_options.yaml                  # Lints, DCM rules, formatter settings
 ├── dcm_global.yaml                        # Pinned Dart Code Metrics version
 └── .fvmrc                                 # Flutter version used by FVM
@@ -106,9 +106,8 @@ ohttp_dart/
 - **Test integration suite**: `fvm dart test test/integration/`
 - **Example app**: `cd example && fvm flutter pub get`, then
   `fvm flutter run -d macos`
-- **Local OHTTP gateway**: `make ohttp-gw`, `make ohttp-gw-direct`,
-  `make ohttp-gw-test` (requires Go 1.25+; targets run
-  `scripts/local_ohttp_gw`)
+- **Local OHTTP gateway**: `make ohttp-gw` (requires Go 1.25+; the target
+  runs `scripts/local_ohttp_gw`)
 - **Build**: no build step — the package has no code generation;
   `fvm dart pub get` plus analysis is the verification.
 
