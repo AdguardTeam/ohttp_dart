@@ -490,8 +490,11 @@ func buildForwardClient() *http.Client {
 	}
 	return &http.Client{
 		Transport: &http.Transport{
-			Proxy:           proxyFunc,
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
+			Proxy: proxyFunc,
+			// The gateway forwards the origin's representation untouched, so Go
+			// must not request gzip on the client's behalf and decode it.
+			DisableCompression: true,
+			TLSClientConfig:    &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
 		},
 		Timeout: 60 * time.Second,
 	}
