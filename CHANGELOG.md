@@ -17,9 +17,14 @@
   across requests, restarts after an unexpected exit, and is released by `dispose()`.
 - `OhttpContentEncodingException`, thrown when a gzip body is malformed or decoding fails
   (`declaredContentCodings`, `cause`).
+- A gzip check screen in the example app. It sends an editable key config, relay and target URL through
+  `OhttpHttpClient`, with switches for requesting gzip and decoding the response, then reports how the body
+  arrived.
 
 ### Changed
 
+- The example app sends requests through `OhttpHttpClient`, so its inner requests carry
+  `accept-encoding: gzip` and gzip response bodies are decoded before display.
 - The local gateway in `scripts/local_ohttp_gw` forwards the origin representation untouched: it no longer
   requests gzip on the client's behalf and decodes it (`http.Transport.DisableCompression`).
 - The detailed reference moved out of `README.md` into `docs/reference.md`, which now covers the API,
