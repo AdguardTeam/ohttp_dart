@@ -4,9 +4,9 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:ohttp_dart/src/adapters/http/content_encoding/gzip/gzip_content_encoding_decompressor.dart';
 import 'package:ohttp_dart/src/adapters/http/content_encoding/gzip/gzip_decompressor.dart';
 import 'package:ohttp_dart/src/adapters/http/content_encoding/gzip/isolate_gzip_content_decompressor.dart';
-import 'package:ohttp_dart/src/adapters/http/content_encoding/gzip_content_encoding_decompressor.dart';
 import 'package:ohttp_dart/src/exceptions.dart';
 import 'package:test/test.dart';
 
@@ -116,6 +116,49 @@ void main() {
 
       expect(utf8.decode(second), 'second');
       expect(decompressor.isSpawned, isTrue);
+    });
+
+    test('completes worker teardown when a replacement changed the exit port', () async {
+      final decompressor = _ManualExitDecompressor();
+
+      addTearDown(() async {
+        final disposeFuture = decompressor.dispose();
+        // The diverted exit never arrives, so report the one dispose() caused.
+        if (decompressor.exitPorts.isNotEmpty) {
+          decompressor.exitPorts.last.send(null);
+        }
+
+        await disposeFuture;
+        decompressor.closeDivertedExitPorts();
+      });
+
+      await decompressor.decompress(_gzip('warmup'));
+
+      final pendingError = decompressor
+          .decompress(_gzip('x' * 1000))
+          .then<Object?>(
+            (_) => null,
+            onError: (Object error) => error,
+          );
+
+      // Sent in the same turn, so the abort wins over the worker's reply.
+      decompressor.messagePorts.first.send('unexpected message');
+      await pumpEventQueue();
+
+      expect(utf8.decode(await decompressor.decompress(_gzip('replacement'))), 'replacement');
+      expect(decompressor.spawnCount, 2);
+
+      // The aborted request reports its error only after the stale teardown
+      // completes.
+      decompressor.exitPorts.first.send(null);
+
+      await expectLater(
+        pendingError.timeout(const Duration(seconds: 2)),
+        completion(isA<OhttpContentEncodingException>()),
+      );
+
+      expect(utf8.decode(await decompressor.decompress(_gzip('still alive'))), 'still alive');
+      expect(decompressor.spawnCount, 2);
     });
 
     test('fails in-flight requests when disposed', () async {
@@ -292,6 +335,38 @@ class _CountingSpawnDecompressor extends IsolateGzipContentDecompressor {
     spawnCount++;
 
     return super.spawnWorkerIsolate(messagePort: messagePort, exitPort: exitPort);
+  }
+}
+
+/// Records the ports of every spawned worker and diverts its exit notification,
+/// so a test decides when a worker's exit is observed.
+class _ManualExitDecompressor extends IsolateGzipContentDecompressor {
+  _ManualExitDecompressor()
+    : super(maxDecompressedBytes: GzipContentEncodingDecompressor.defaultMaxDecompressedBodyBytes);
+
+  final messagePorts = <SendPort>[];
+  final exitPorts = <SendPort>[];
+
+  final _divertedExitPorts = <ReceivePort>[];
+
+  int spawnCount = 0;
+
+  void closeDivertedExitPorts() {
+    for (final port in _divertedExitPorts) {
+      port.close();
+    }
+  }
+
+  @override
+  Future<Isolate> spawnWorkerIsolate({required SendPort messagePort, required SendPort exitPort}) {
+    spawnCount++;
+    messagePorts.add(messagePort);
+    exitPorts.add(exitPort);
+
+    final divertedExitPort = ReceivePort();
+    _divertedExitPorts.add(divertedExitPort);
+
+    return super.spawnWorkerIsolate(messagePort: messagePort, exitPort: divertedExitPort.sendPort);
   }
 }
 

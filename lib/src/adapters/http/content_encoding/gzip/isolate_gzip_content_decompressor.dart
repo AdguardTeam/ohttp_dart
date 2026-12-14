@@ -40,6 +40,13 @@ class IsolateGzipContentDecompressor implements GzipContentDecompressor {
     return value;
   }
 
+  /// Closes the ports of the worker behind [receivePort] and [exitPort], whether
+  /// that worker was disposed or died.
+  static void _closePorts(ReceivePort? receivePort, ReceivePort? exitPort) {
+    receivePort?.close();
+    exitPort?.close();
+  }
+
   /// Maximum decompressed body size, in bytes.
   final int maxDecompressedBytes;
 
@@ -183,12 +190,13 @@ class IsolateGzipContentDecompressor implements GzipContentDecompressor {
     _exitPort = exitPort;
 
     final handshakeCompleter = Completer<SendPort>();
+    final workerExitCompleter = Completer<void>();
     _handshakeCompleter = handshakeCompleter;
-    _workerExitCompleter = Completer<void>();
+    _workerExitCompleter = workerExitCompleter;
     _workerSendPort = null;
 
     receivePort.listen((message) => _onMessage(receivePort, message));
-    exitPort.listen((_) => _onExit(exitPort));
+    exitPort.listen((_) => _onExit(exitPort, workerExitCompleter));
 
     try {
       final workerSendPort = await handshakeCompleter.future.timeout(_handshakeTimeout);
@@ -280,16 +288,30 @@ class IsolateGzipContentDecompressor implements GzipContentDecompressor {
   }
 
   /// Handles the isolate exit signal, whether expected or a crash.
-  void _onExit(ReceivePort exitPort) {
+  ///
+  /// [workerExitCompleter] belongs to the worker behind [exitPort], not to the
+  /// current worker: a teardown can still be waiting for this exit after a
+  /// request spawned a replacement worker, and the stale waiter must complete
+  /// or the teardown never finishes.
+  void _onExit(ReceivePort exitPort, Completer<void> workerExitCompleter) {
+    if (!workerExitCompleter.isCompleted) {
+      workerExitCompleter.complete();
+    }
+
     if (!identical(_exitPort, exitPort)) {
+      // A newer worker already owns the shared fields; clearing them here would
+      // tear down the live worker.
+      exitPort.close();
+
       return;
     }
 
     _abortPendingHandshake();
     _abortPendingRequests();
-    _workerExitCompleter?.complete();
-    _closePorts();
+    _closePorts(_receivePort, _exitPort);
 
+    _receivePort = null;
+    _exitPort = null;
     _isolate = null;
     _workerSendPort = null;
     _handshakeCompleter = null;
@@ -340,6 +362,8 @@ class IsolateGzipContentDecompressor implements GzipContentDecompressor {
   Future<void> _shutdownWorker() async {
     final workerIsolate = _isolate;
     final workerExitFuture = _workerExitCompleter?.future;
+    final receivePort = _receivePort;
+    final exitPort = _exitPort;
 
     _workerSendPort = null;
     _abortPendingRequests();
@@ -352,18 +376,19 @@ class IsolateGzipContentDecompressor implements GzipContentDecompressor {
       await workerExitFuture;
     }
 
-    _closePorts();
+    _closePorts(receivePort, exitPort);
+
+    // The wait above can overlap with a request that spawned a replacement
+    // worker; that worker owns the fields now and must stay untouched.
+    if (!identical(_exitPort, exitPort)) {
+      return;
+    }
+
+    _receivePort = null;
+    _exitPort = null;
     _isolate = null;
     _handshakeCompleter = null;
     _workerExitCompleter = null;
-  }
-
-  /// Closes both ports, whether the worker was disposed or died.
-  void _closePorts() {
-    _receivePort?.close();
-    _exitPort?.close();
-    _receivePort = null;
-    _exitPort = null;
   }
 
   OhttpContentEncodingException _exception(String message, {Object? cause, StackTrace? stackTrace}) =>
