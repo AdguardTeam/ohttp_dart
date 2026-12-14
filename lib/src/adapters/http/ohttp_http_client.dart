@@ -13,7 +13,7 @@ import 'package:ohttp_dart/src/ohttp_session.dart';
 import 'content_encoding/content_encoding_decompressor.dart';
 import 'content_encoding/content_encoding_options.dart';
 import 'content_encoding/gzip/gzip_content_coding_constants.dart';
-import 'content_encoding/gzip_content_encoding_decompressor.dart';
+import 'content_encoding/gzip/gzip_content_encoding_decompressor.dart';
 import 'http_client_transport.dart';
 import 'http_header_names.dart';
 

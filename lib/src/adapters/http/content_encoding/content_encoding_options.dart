@@ -1,4 +1,4 @@
-import 'gzip_content_encoding_decompressor.dart';
+import 'gzip/gzip_content_encoding_decompressor.dart';
 
 /// Options for requesting and decoding supported content codings.
 final class ContentEncodingOptions {

@@ -4,9 +4,9 @@ import 'dart:typed_data';
 
 import 'package:ohttp_dart/src/adapters/http/content_encoding/gzip/gzip_content_coding_constants.dart';
 import 'package:ohttp_dart/src/adapters/http/content_encoding/gzip/gzip_content_decompressor.dart';
+import 'package:ohttp_dart/src/adapters/http/content_encoding/gzip/gzip_content_encoding_decompressor.dart';
 import 'package:ohttp_dart/src/adapters/http/content_encoding/gzip/gzip_decompressor.dart';
 import 'package:ohttp_dart/src/adapters/http/content_encoding/gzip/isolate_gzip_content_decompressor.dart';
-import 'package:ohttp_dart/src/adapters/http/content_encoding/gzip_content_encoding_decompressor.dart';
 import 'package:ohttp_dart/src/adapters/http/http_header_names.dart';
 import 'package:ohttp_dart/src/exceptions.dart';
 import 'package:ohttp_dart/src/ohttp_data.dart';

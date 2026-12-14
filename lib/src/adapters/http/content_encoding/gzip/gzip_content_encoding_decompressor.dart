@@ -3,11 +3,11 @@ import 'dart:typed_data';
 import 'package:ohttp_dart/src/exceptions.dart';
 import 'package:ohttp_dart/src/ohttp_data.dart';
 
-import '../http_header_names.dart';
-import 'content_encoding_decompressor.dart';
-import 'gzip/gzip_content_coding_constants.dart';
-import 'gzip/gzip_content_decompressor.dart';
-import 'gzip/isolate_gzip_content_decompressor.dart';
+import '../../http_header_names.dart';
+import '../content_encoding_decompressor.dart';
+import 'gzip_content_coding_constants.dart';
+import 'gzip_content_decompressor.dart';
+import 'isolate_gzip_content_decompressor.dart';
 
 /// Gzip-aware [ContentEncodingDecompressor] of the `package:http` adapter.
 ///
