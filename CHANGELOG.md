@@ -1,3 +1,30 @@
+## 0.7.0
+
+### Added
+
+- gzip support in the `package:http` adapter. `OhttpHttpClient` and `OhttpHttpClient.create` accept
+  `contentEncodingOptions` (default `const ContentEncodingOptions()`), which adds `accept-encoding: gzip` to the
+  inner request and decodes gzip response bodies. A decoded response drops its `content-encoding` and
+  `content-length` headers.
+- `ContentEncodingOptions` with `requestGzip`, `autoUncompress`, and `maxDecompressedBodyBytes`. Both toggles
+  default to `true` and the limit defaults to 20 MiB, so gzip handling is on unless a caller turns it off. A
+  decoded body over the limit throws `OhttpSizeLimitException`.
+- `ContentEncodingDecompressor` and `GzipContentEncodingDecompressor`, for callers that decode responses
+  themselves. A sole `gzip` or legacy `x-gzip` coding is decoded; `identity`, a missing header, and any other or
+  stacked coding are passed through unchanged.
+- `GzipContentDecompressor` and its `IsolateGzipContentDecompressor` implementation: decoding runs on a
+  lazily spawned worker isolate so a large body does not block the caller's isolate. The worker is reused
+  across requests, restarts after an unexpected exit, and is released by `dispose()`.
+- `OhttpContentEncodingException`, thrown when a gzip body is malformed or decoding fails
+  (`declaredContentCodings`, `cause`).
+
+### Changed
+
+- The local gateway in `scripts/local_ohttp_gw` forwards the origin representation untouched: it no longer
+  requests gzip on the client's behalf and decodes it (`http.Transport.DisableCompression`).
+- The detailed reference moved out of `README.md` into `docs/reference.md`, which now covers the API,
+  configuration, errors, architecture, dependencies, and testing.
+
 ## 0.6.0
 
 ### Breaking changes

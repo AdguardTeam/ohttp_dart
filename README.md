@@ -21,8 +21,9 @@ package builds on iOS, macOS, Android, and Windows without native code.
 - Drop-in `http.BaseClient` for `package:http` users
 - TTL key config cache with single-flight deduplication
 - Configurable limits for encrypted and decrypted responses
-- gzip support: opt-in `accept-encoding: gzip` requests and
-  size-limited response decoding
+- gzip support: `accept-encoding: gzip` requests and size-limited gzip
+  response decoding, both on by default and configurable through
+  `ContentEncodingOptions`
 
 **Cipher suite:** DHKEM(X25519, HKDF-SHA256) + HKDF-SHA256 +
 AES-128-GCM

@@ -32,8 +32,9 @@ Flutter demo app and a local Go gateway used for manual verification.
   Flutter 3.41.4 (`.fvmrc`, used by the example app).
 - **Primary Dependencies**: `cryptography` 2.9.0 (pure Dart X25519,
   HMAC, AES-GCM), `http` 1.6.0 (adapter), `meta` 1.17.0
-  (`@visibleForTesting`). The example app adds Flutter, `http` 1.6.0,
-  and `flutter_lints` 6.0.0 (dev).
+  (`@visibleForTesting`). Dev dependencies: `kiri_check`, `test`, and
+  `lints` 3.0.0. The example app adds Flutter, `http` 1.6.0, and
+  `flutter_lints` 6.0.0 (dev).
 - **Storage**: N/A — in-memory TTL cache (`KeyConfigCache`) only; no
   database or persistence.
 - **Testing**: `test` 1.25.6, `kiri_check` 1.3.1 (property-based and
@@ -57,40 +58,40 @@ Flutter demo app and a local Go gateway used for manual verification.
 ohttp_dart/
 ├── lib/
 │   ├── ohttp_dart.dart                    # Core entry point (transport-agnostic exports)
-│   ├── http.dart                          # Optional package:http adapter entry point
+│   ├── http.dart                          # package:http adapter entry point
 │   └── src/
+│       ├── ohttp.dart                     # OHTTP encap/decap + KeyConfig (RFC 9458)
+│       ├── hpke.dart                      # HPKE Base Mode Sender (RFC 9180)
 │       ├── bhttp.dart                     # Binary HTTP (RFC 9292)
+│       ├── ohttp_session.dart             # Session orchestrator (cache → BHTTP → HPKE → relay)
+│       ├── key_config_cache.dart          # TTL cache with single-flight for key configs
+│       ├── ohttp_transport.dart           # Transport abstraction interface
+│       ├── ohttp_observer.dart            # Observer interface + OhttpRequestStage
+│       ├── ohttp_data.dart                # HTTP-client-neutral request / response types
+│       ├── ohttp_constants.dart           # Default timeouts and size limits
+│       ├── exceptions.dart                # Sealed OhttpException hierarchy
 │       ├── bhttp_response_limits.dart     # Decrypted response size limits
 │       ├── cipher_suite.dart              # Cipher suite constants
 │       ├── erasable_byte_array.dart       # Byte buffer that zeroes on erase()
-│       ├── exceptions.dart                # Sealed OhttpException hierarchy
-│       ├── hpke.dart                      # HPKE Base Mode Sender (RFC 9180)
-│       ├── key_config_cache.dart          # TTL cache with single-flight for key configs
-│       ├── ohttp.dart                     # OHTTP encap/decap + KeyConfig (RFC 9458)
-│       ├── ohttp_constants.dart           # Default timeouts and size limits
-│       ├── ohttp_data.dart                # Request / response data types
-│       ├── ohttp_observer.dart            # Observer interface + OhttpRequestStage
-│       ├── ohttp_session.dart             # Session orchestrator
-│       ├── ohttp_transport.dart           # Transport abstraction interface
-│       ├── data/key_config_fetch_result.dart  # Key config bytes + max-age
-│       └── adapters/http/
-│           ├── http_client_transport.dart     # HttpClientTransport implementation
-│           ├── http_header_names.dart         # HTTP field name constants
-│           ├── ohttp_http_client.dart         # OhttpHttpClient drop-in replacement
-│           └── content_encoding/              # gzip options, decoder, isolate worker, sink
+│       ├── data/                          # KeyConfigFetchResult (key config bytes + max-age)
+│       └── adapters/http/                 # HttpClientTransport, OhttpHttpClient, gzip coding
 ├── test/                                  # Unit, adapter, integration, and fuzz tests
 │   ├── adapters/                          # package:http adapter and content-encoding tests
-│   ├── integration/                       # Hermetic pipeline + fuzz tests (pure Dart VM)
-│   └── stubs/gateway_stub.dart            # In-memory gateway stub with a fixed keypair
+│   ├── integration/                       # Hermetic pipeline + fuzz tests (see its README)
+│   ├── stubs/gateway_stub.dart            # In-memory gateway stub with a fixed keypair
+│   └── test_utils.dart                    # Shared fixtures (validKeyConfig, malformed configs)
 ├── example/                               # Flutter demo app: OHTTP vs. direct
+│   ├── lib/                               # App entry point, views, and log widgets
+│   └── config/dev_local_ohttp.env         # Relay and key config URLs for the local gateway
 ├── scripts/local_ohttp_gw/                # Local Go OHTTP gateway for manual gzip/proxy checks
-├── docs/                                  # Reference and implementation plans
-│   ├── reference.md                       # API, configuration, errors, architecture, deps, tests
-│   └── plans/                             # Implementation plans
+├── docs/reference.md                      # API, configuration, errors, architecture, deps, tests
+├── .github/PULL_REQUEST_TEMPLATE.md       # Pull request description template
 ├── Makefile                               # ohttp-gw target
 ├── analysis_options.yaml                  # Lints, DCM rules, formatter settings
 ├── dcm_global.yaml                        # Pinned Dart Code Metrics version
-└── .fvmrc                                 # Flutter version used by FVM
+├── .fvmrc                                 # Flutter version used by FVM
+├── README.md                              # Package overview and quick start
+└── CHANGELOG.md                           # Version history
 ```
 
 ## Build And Test Commands
@@ -110,9 +111,6 @@ ohttp_dart/
   runs `scripts/local_ohttp_gw`)
 - **Build**: no build step — the package has no code generation;
   `fvm dart pub get` plus analysis is the verification.
-
-Dart and DCM MCP tools, when an agent runtime exposes them, wrap the same
-commands; the commands above are authoritative.
 
 ## Contribution Instructions
 
@@ -263,9 +261,13 @@ The core has no knowledge of `package:http`; only
 
 ### Testing
 
-- Test files mirror `lib/`: `lib/src/hpke.dart` ↔ `test/hpke_test.dart`;
-  `lib/src/adapters/**` ↔ `test/adapters/**`; end-to-end and fuzz tests
-  live in `test/integration/`; shared stubs live in `test/stubs/`.
+- Test files mirror `lib/`: one `<name>_test.dart` per core
+  `lib/src/<name>.dart`. Adapter tests live under `test/adapters/`, where
+  the `adapters/http/` segment is flattened and
+  `http_adapter_test.dart` covers `OhttpHttpClient`, `HttpClientTransport`,
+  and `HttpHeaderNames`. End-to-end and fuzz tests live in
+  `test/integration/`; shared fixtures live in `test/test_utils.dart` and
+  shared stubs in `test/stubs/`.
 - Maintain high coverage for cryptographic and protocol logic. HPKE,
   BHTTP, and OHTTP behaviour is checked against RFC test vectors
   (RFC 9180 Appendix A.1, RFC 5869, RFC 9458, RFC 9292) in addition to
@@ -313,9 +315,8 @@ The core has no knowledge of `package:http`; only
   hardcoding a value in a call site.
 - Update `README.md` for public API and behaviour changes,
   `docs/reference.md` for API, configuration, errors, architecture,
-  dependencies, and tests, `example/README.md` for demo changes,
-  `docs/plans/` for implementation plans, and `CHANGELOG.md` for every
-  observable change.
+  dependencies, and tests, `example/README.md` for demo changes, and
+  `CHANGELOG.md` for every observable change.
 - Never hardcode secrets or credentials. Fixed keys in tests are RFC
   test vectors or stub-only material and must be labelled as such.
 
@@ -363,7 +364,7 @@ The core has no knowledge of `package:http`; only
   `OhttpNetworkException`, `OhttpTimeoutException`,
   `OhttpRequestAbortedException`.
 - **Commit style**: short conventional prefixes as used in history
-  (`feat:`, `refactor:`, `docs:`, `fix:`).
+  (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`).
 - **Feedback loop**: if an agent makes the same type of error twice,
   identify the pattern, formulate a rule that prevents it, and add that
   rule to this file.
