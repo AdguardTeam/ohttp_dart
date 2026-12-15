@@ -32,6 +32,9 @@ class OhttpHttpClient extends BaseClient {
   static const _defaultHttpPort = 80;
   static const _defaultHttpsPort = 443;
 
+  static ClientException _closedException(Uri url) =>
+      ClientException('HTTP request failed. Client is already closed.', url);
+
   final OhttpSession _session;
   final Client? _closeWith;
   final ContentEncodingOptions _contentEncodingOptions;
@@ -39,8 +42,9 @@ class OhttpHttpClient extends BaseClient {
 
   /// Creates an OHTTP-aware HTTP client backed by [session].
   ///
-  /// When [closeWith] is supplied, [close] delegates to that client;
-  /// otherwise closing is a no-op.
+  /// [close] is idempotent: the first call disposes the gzip decoder and closes
+  /// [closeWith] when one is supplied, later calls do nothing. A [send] after
+  /// [close] throws a [ClientException] instead of reaching [session].
   ///
   /// [contentEncodingOptions] defines the `accept-encoding` of the inner
   /// request and the gzip decoder created by this client for `content-encoding`
@@ -105,15 +109,15 @@ class OhttpHttpClient extends BaseClient {
 
   bool _closed = false;
 
-  /// The decompressor for response bodies, or `null` when
-  /// [ContentEncodingOptions.autoUncompress] is `false`.
+  /// Whether the gzip decoder is disposed, or `null` when this client has none
+  /// because [ContentEncodingOptions.autoUncompress] is `false`.
   @visibleForTesting
-  ContentEncodingDecompressor? get contentEncodingDecompressor => _decompressor;
+  bool? get isDecompressorDisposed => _decompressor?.isDisposed;
 
   @override
   Future<StreamedResponse> send(BaseRequest request) async {
     if (_closed) {
-      throw ClientException('HTTP request failed. Client is already closed.', request.url);
+      throw _closedException(request.url);
     }
 
     final url = request.url;
@@ -146,6 +150,11 @@ class OhttpHttpClient extends BaseClient {
     );
 
     final responseData = await _session.send(requestData);
+
+    if (_closed) {
+      throw _closedException(url);
+    }
+
     // Decompress the body per its content-encoding; a null decompressor leaves the response unchanged.
     final decompressedResponse = await _decompressor?.decompress(responseData) ?? responseData;
 

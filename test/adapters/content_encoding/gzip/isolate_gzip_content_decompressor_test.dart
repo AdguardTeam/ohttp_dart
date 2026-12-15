@@ -4,10 +4,10 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:ohttp_dart/src/adapters/http/content_encoding/gzip/gzip_content_encoding_decompressor.dart';
 import 'package:ohttp_dart/src/adapters/http/content_encoding/gzip/gzip_decompressor.dart';
 import 'package:ohttp_dart/src/adapters/http/content_encoding/gzip/isolate_gzip_content_decompressor.dart';
 import 'package:ohttp_dart/src/exceptions.dart';
+import 'package:ohttp_dart/src/ohttp_constants.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -56,7 +56,7 @@ void main() {
 
     test('runs decompression on the worker isolate', () async {
       final decompressor = IsolateGzipContentDecompressor(
-        maxDecompressedBytes: GzipContentEncodingDecompressor.defaultMaxDecompressedBodyBytes,
+        maxDecompressedBytes: OhttpConstants.defaultMaxDecompressedBodyBytes,
         decompressor: const _IsolateNameDecompressor(),
       );
 
@@ -154,7 +154,7 @@ void main() {
 
       await expectLater(
         pendingError.timeout(const Duration(seconds: 2)),
-        completion(isA<OhttpContentEncodingException>()),
+        completion(isA<OhttpDecompressorException>()),
       );
 
       expect(utf8.decode(await decompressor.decompress(_gzip('still alive'))), 'still alive');
@@ -167,7 +167,7 @@ void main() {
       final pending = decompressor.decompress(_gzip('z' * 4000000));
       // Attach the expectation first: dispose completes the request while it
       // waits for the isolate, and an unobserved error fails the test.
-      final expectation = expectLater(pending, throwsA(isA<OhttpContentEncodingException>()));
+      final expectation = expectLater(pending, throwsA(isA<OhttpDecompressorException>()));
 
       await decompressor.dispose();
       await expectation;
@@ -178,7 +178,7 @@ void main() {
 
       await decompressor.dispose();
 
-      await expectLater(decompressor.decompress(_gzip('x')), throwsA(isA<OhttpContentEncodingException>()));
+      await expectLater(decompressor.decompress(_gzip('x')), throwsA(isA<OhttpDecompressorException>()));
     });
 
     test('concurrent dispose calls all complete', () async {
@@ -201,7 +201,7 @@ void main() {
 
     test('reports a worker spawn failure and recovers on retry', () async {
       final decompressor = _SpawnFailingDecompressor(
-        maxDecompressedBytes: GzipContentEncodingDecompressor.defaultMaxDecompressedBodyBytes,
+        maxDecompressedBytes: OhttpConstants.defaultMaxDecompressedBodyBytes,
       );
 
       addTearDown(decompressor.dispose);
@@ -209,11 +209,7 @@ void main() {
       await expectLater(
         decompressor.decompress(_gzip('unreachable')),
         throwsA(
-          isA<OhttpContentEncodingException>().having((e) => e.cause, 'cause', isA<IsolateSpawnException>()).having(
-            (e) => e.declaredContentCodings,
-            'declaredContentCodings',
-            <String>['gzip'],
-          ),
+          isA<OhttpDecompressorException>().having((e) => e.cause, 'cause', isA<IsolateSpawnException>()),
         ),
       );
       expect(decompressor.isSpawned, isFalse);
@@ -254,7 +250,7 @@ void main() {
 
     test('reports an unexpected decompressor error with its original cause', () async {
       final decompressor = IsolateGzipContentDecompressor(
-        maxDecompressedBytes: GzipContentEncodingDecompressor.defaultMaxDecompressedBodyBytes,
+        maxDecompressedBytes: OhttpConstants.defaultMaxDecompressedBodyBytes,
         decompressor: const _ThrowingGzipDecompressor(),
       );
 
@@ -263,9 +259,7 @@ void main() {
       await expectLater(
         decompressor.decompress(_gzip('payload')),
         throwsA(
-          isA<OhttpContentEncodingException>()
-              .having((e) => e.declaredContentCodings, 'declaredContentCodings', <String>['gzip'])
-              .having((e) => e.cause, 'cause', isA<StateError>()),
+          isA<OhttpDecompressorException>().having((e) => e.cause, 'cause', isA<StateError>()),
         ),
       );
     });
@@ -300,7 +294,7 @@ void main() {
 Uint8List _gzip(String text) => Uint8List.fromList(gzip.encode(utf8.encode(text)));
 
 IsolateGzipContentDecompressor _newDecompressor({
-  int maxDecompressedBytes = GzipContentEncodingDecompressor.defaultMaxDecompressedBodyBytes,
+  int maxDecompressedBytes = OhttpConstants.defaultMaxDecompressedBodyBytes,
 }) => IsolateGzipContentDecompressor(maxDecompressedBytes: maxDecompressedBytes);
 
 /// 16 MiB of zeros compresses to a few KiB and must be stopped by the limit.
@@ -325,8 +319,7 @@ class _SpawnFailingDecompressor extends IsolateGzipContentDecompressor {
 
 /// Counts worker spawns so reuse across requests can be observed.
 class _CountingSpawnDecompressor extends IsolateGzipContentDecompressor {
-  _CountingSpawnDecompressor()
-    : super(maxDecompressedBytes: GzipContentEncodingDecompressor.defaultMaxDecompressedBodyBytes);
+  _CountingSpawnDecompressor() : super(maxDecompressedBytes: OhttpConstants.defaultMaxDecompressedBodyBytes);
 
   int spawnCount = 0;
 
@@ -341,8 +334,7 @@ class _CountingSpawnDecompressor extends IsolateGzipContentDecompressor {
 /// Records the ports of every spawned worker and diverts its exit notification,
 /// so a test decides when a worker's exit is observed.
 class _ManualExitDecompressor extends IsolateGzipContentDecompressor {
-  _ManualExitDecompressor()
-    : super(maxDecompressedBytes: GzipContentEncodingDecompressor.defaultMaxDecompressedBodyBytes);
+  _ManualExitDecompressor() : super(maxDecompressedBytes: OhttpConstants.defaultMaxDecompressedBodyBytes);
 
   final messagePorts = <SendPort>[];
   final exitPorts = <SendPort>[];

@@ -1,6 +1,6 @@
 part of '../isolate_gzip_content_decompressor.dart';
 
-/// Messages sent by the decompress worker isolate back to [_GzipWorkerConnection].
+/// Messages sent by the decompress worker isolate back to [IsolateGzipContentDecompressor].
 
 sealed class _GzipWorkerMessage {}
 

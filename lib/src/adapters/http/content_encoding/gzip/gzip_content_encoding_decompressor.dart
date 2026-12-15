@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:ohttp_dart/src/exceptions.dart';
+import 'package:ohttp_dart/src/ohttp_constants.dart';
 import 'package:ohttp_dart/src/ohttp_data.dart';
 
 import '../../http_header_names.dart';
@@ -16,9 +17,6 @@ import 'isolate_gzip_content_decompressor.dart';
 /// `content-length`. Other or stacked codings are passed through unchanged;
 /// malformed gzip input throws [OhttpContentEncodingException].
 class GzipContentEncodingDecompressor implements ContentEncodingDecompressor {
-  /// Default limit for a response body after gzip decompression.
-  static const defaultMaxDecompressedBodyBytes = 20 * 1024 * 1024; // 20 MiB
-
   static List<String> _declaredCodings(List<(String, String)> headers) {
     final codings = <String>[];
 
@@ -82,7 +80,7 @@ class GzipContentEncodingDecompressor implements ContentEncodingDecompressor {
   /// Decodes bodies with gzip, releasing the decompressor on [dispose].
   GzipContentEncodingDecompressor({
     GzipContentDecompressor? gzipDecompressor,
-    int maxDecompressedBodyBytes = defaultMaxDecompressedBodyBytes,
+    int maxDecompressedBodyBytes = OhttpConstants.defaultMaxDecompressedBodyBytes,
   }) {
     _validateMaxDecompressedBodyBytes(maxDecompressedBodyBytes);
 
@@ -111,9 +109,10 @@ class GzipContentEncodingDecompressor implements ContentEncodingDecompressor {
       return response;
     }
 
-    // Nothing to decode: a coding can still be declared on a bodyless response.
+    // Nothing was decoded, so the headers are not stale: a bodyless response
+    // (HEAD, 204, 304) keeps the representation metadata it carries.
     if (response.body.isEmpty) {
-      return _responseWithDecodedBody(response, Uint8List(0));
+      return response;
     }
 
     try {

@@ -43,8 +43,10 @@ final session = OhttpSession.withTransport(transport: transport);
 final client = OhttpHttpClient(session: session, closeWith: raw);
 ```
 
-When `closeWith` is supplied, `close()` delegates to that client;
-otherwise it only releases the adapter's own resources.
+`close()` is idempotent. The first call disposes the client's gzip decoder
+and closes `closeWith` when one was supplied; later calls do nothing. A
+`send` after `close()` throws a `ClientException` instead of reaching the
+session.
 
 ## Session configuration
 
@@ -150,9 +152,9 @@ final client = OhttpHttpClient.create(
   keysUrl: Uri.parse('https://gateway.example.com/ohttp/config'),
   relayUrl: Uri.parse('https://relay.example.com/ohttp/relay'),
   contentEncodingOptions: const ContentEncodingOptions(
-    requestGzip: true,                 // default
-    autoUncompress: true,              // default
-    maxDecompressedBodyBytes: 8 * 1024 * 1024, // default 20 MiB
+    requestGzip: true,                          // default
+    autoUncompress: true,                       // default
+    maxDecompressedBodyBytes: 8 * 1024 * 1024,  // 8 MiB (default 20 MiB)
   ),
 );
 ```
@@ -166,7 +168,13 @@ final client = OhttpHttpClient.create(
 The decoder accepts `gzip` and the legacy `x-gzip`; `identity` or a
 missing header means no transformation. Any other or stacked coding is
 returned unchanged, including its `content-encoding` and `content-length`.
+A response without a body (`HEAD`, `204`, `304`, or a `200` with an empty
+body) is returned unchanged too: nothing was decoded, so it keeps its
+`content-encoding` and `content-length` headers.
 Malformed gzip input throws `OhttpContentEncodingException`.
+
+With `autoUncompress: false` the body arrives as the gateway sent it and
+keeps its `content-encoding` and `content-length` headers.
 
 ## Errors
 
@@ -192,7 +200,8 @@ try {
 | `OhttpCryptoException` | AES-GCM or HPKE failure (`cause`) |
 | `OhttpDecapsulationException` | OHTTP response decapsulation failed: response too short, or ciphertext too short for the GCM tag |
 | `OhttpFormatException` | Malformed BHTTP data: wrong framing indicator, truncated fields, or invalid varint |
-| `OhttpContentEncodingException` | A gzip body is malformed or decompression failed (`declaredContentCodings`, `cause`) |
+| `OhttpContentEncodingException` | A gzip body is malformed (`declaredContentCodings`, `cause`) |
+| `OhttpDecompressorException` | The gzip decompressor could not run: its worker failed to start or exited, or it was disposed (`cause`) |
 | `OhttpSizeLimitException` | Response or request exceeds a configured limit (`limit`, `actualSize`) |
 | `OhttpNetworkException` | Network-level error: DNS failure, connection refused, and similar (`cause`) |
 | `OhttpTimeoutException` | The HTTP request exceeded a configured timeout (`timeout`, optional `url`); a subclass of `OhttpNetworkException` |

@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:meta/meta.dart';
 import 'package:ohttp_dart/src/exceptions.dart';
 
-import 'gzip_content_coding_constants.dart';
 import 'gzip_content_decompressor.dart';
 import 'gzip_decompressor.dart';
 
@@ -19,7 +18,7 @@ part 'worker/gzip_worker_message.dart';
 ///
 /// The isolate processes one body at a time. [dispose] is idempotent and
 /// releases it; a later [decompress] call throws
-/// [OhttpContentEncodingException]. Unexpected worker failures are reported the
+/// [OhttpDecompressorException]. Unexpected worker failures are reported the
 /// same way, with the original error as `cause`; a malformed payload throws
 /// [FormatException]. If the isolate exits, the next [decompress] starts a new
 /// isolate.
@@ -391,13 +390,9 @@ class IsolateGzipContentDecompressor implements GzipContentDecompressor {
     _workerExitCompleter = null;
   }
 
-  OhttpContentEncodingException _exception(String message, {Object? cause, StackTrace? stackTrace}) =>
-      OhttpContentEncodingException(
-        message,
-        declaredContentCodings: const <String>[GzipContentCodingConstants.gzip],
-        cause: cause,
-        stackTrace: stackTrace,
-      );
+  /// Builds a failure of the worker itself, not of a payload.
+  OhttpDecompressorException _exception(String message, {Object? cause, StackTrace? stackTrace}) =>
+      OhttpDecompressorException(message, cause: cause, stackTrace: stackTrace);
 }
 
 /// Signals that the worker connection cannot serve requests: the isolate exited

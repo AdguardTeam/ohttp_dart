@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -59,6 +60,16 @@ class _StubSession implements OhttpSession {
 
   @override
   Future<OhttpResponseData> send(OhttpRequestData request) async => response;
+}
+
+/// Session stub whose response arrives only when the test completes it.
+class _DeferredSession implements OhttpSession {
+  final Completer<OhttpResponseData> _response = Completer<OhttpResponseData>();
+
+  @override
+  Future<OhttpResponseData> send(OhttpRequestData request) => _response.future;
+
+  void respondWith(OhttpResponseData response) => _response.complete(response);
 }
 
 Uint8List _gzipOf(String text) => Uint8List.fromList(gzip.encode(utf8.encode(text)));
@@ -713,11 +724,14 @@ void main() {
       expect(await response.stream.bytesToString(), 'plain text');
     });
 
-    test('returns the empty body of a 204 response with a gzip header', () async {
+    test('keeps the gzip headers of a bodyless response', () async {
       final session = _StubSession(
         OhttpResponseData(
-          statusCode: 204,
-          headers: const [(HttpHeaderNames.contentEncoding, GzipContentCodingConstants.gzip)],
+          statusCode: 200,
+          headers: const [
+            (HttpHeaderNames.contentEncoding, GzipContentCodingConstants.gzip),
+            (HttpHeaderNames.contentLength, '1234'),
+          ],
           body: Uint8List(0),
         ),
       );
@@ -725,11 +739,11 @@ void main() {
 
       addTearDown(client.close);
 
-      final response = await client.send(Request('GET', Uri.parse('https://example.com/')));
+      final response = await client.send(Request('HEAD', Uri.parse('https://example.com/')));
 
-      expect(response.statusCode, 204);
       expect(await response.stream.bytesToString(), isEmpty);
-      expect(response.headers.containsKey(HttpHeaderNames.contentEncoding), isFalse);
+      expect(response.headers[HttpHeaderNames.contentEncoding], GzipContentCodingConstants.gzip);
+      expect(response.headers[HttpHeaderNames.contentLength], '1234');
     });
 
     test('enforces maxDecompressedBodyBytes', () async {
@@ -877,7 +891,7 @@ void main() {
 
       addTearDown(client.close);
 
-      expect(client.contentEncodingDecompressor, isNull);
+      expect(client.isDecompressorDisposed, isNull);
     });
   });
 
@@ -887,7 +901,7 @@ void main() {
 
       client.close();
 
-      expect(client.contentEncodingDecompressor!.isDisposed, isTrue);
+      expect(client.isDecompressorDisposed, isTrue);
     });
 
     test('close is idempotent', () {
@@ -897,7 +911,7 @@ void main() {
         ..close()
         ..close();
 
-      expect(client.contentEncodingDecompressor!.isDisposed, isTrue);
+      expect(client.isDecompressorDisposed, isTrue);
     });
 
     test('send after close throws', () async {
@@ -909,6 +923,36 @@ void main() {
         client.send(Request('GET', Uri.parse('https://example.com/'))),
         throwsA(isA<ClientException>()),
       );
+    });
+
+    test('send racing close throws for a gzip body', () async {
+      final session = _DeferredSession();
+      final client = OhttpHttpClient(session: session);
+      addTearDown(client.close);
+
+      final sendFuture = client.send(Request('GET', Uri.parse('https://example.com/')));
+      client.close();
+      session.respondWith(
+        OhttpResponseData(
+          statusCode: 200,
+          body: _gzipOf('{"a":1}'),
+          headers: const <(String, String)>[('content-encoding', 'gzip')],
+        ),
+      );
+
+      await expectLater(sendFuture, throwsA(isA<ClientException>()));
+    });
+
+    test('send racing close throws for a plain body', () async {
+      final session = _DeferredSession();
+      final client = OhttpHttpClient(session: session);
+      addTearDown(client.close);
+
+      final sendFuture = client.send(Request('GET', Uri.parse('https://example.com/')));
+      client.close();
+      session.respondWith(OhttpResponseData(statusCode: 200, body: Uint8List.fromList(<int>[1, 2, 3])));
+
+      await expectLater(sendFuture, throwsA(isA<ClientException>()));
     });
   });
 }

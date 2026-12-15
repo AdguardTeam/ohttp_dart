@@ -20,4 +20,7 @@ abstract final class OhttpConstants {
 
   /// Default maximum size of the decrypted BHTTP response body.
   static const defaultMaxResponseBodyBytes = 10 * 1024 * 1024; // 10 MiB
+
+  /// Default maximum size of a response body after gzip decompression.
+  static const defaultMaxDecompressedBodyBytes = 20 * 1024 * 1024; // 20 MiB
 }

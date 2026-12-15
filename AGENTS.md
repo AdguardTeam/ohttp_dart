@@ -360,9 +360,9 @@ The core has no knowledge of `package:http`; only
   `OhttpKeyConfigException`, `OhttpUnsupportedSuiteException`,
   `OhttpGatewayException`, `OhttpRelayException`, `OhttpCryptoException`,
   `OhttpDecapsulationException`, `OhttpFormatException`,
-  `OhttpContentEncodingException`, `OhttpSizeLimitException`,
-  `OhttpNetworkException`, `OhttpTimeoutException`,
-  `OhttpRequestAbortedException`.
+  `OhttpContentEncodingException`, `OhttpDecompressorException`,
+  `OhttpSizeLimitException`, `OhttpNetworkException`,
+  `OhttpTimeoutException`, `OhttpRequestAbortedException`.
 - **Commit style**: short conventional prefixes as used in history
   (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`).
 - **Feedback loop**: if an agent makes the same type of error twice,

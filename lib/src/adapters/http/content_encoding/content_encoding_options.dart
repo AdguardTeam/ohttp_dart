@@ -1,4 +1,4 @@
-import 'gzip/gzip_content_encoding_decompressor.dart';
+import 'package:ohttp_dart/src/ohttp_constants.dart';
 
 /// Options for requesting and decoding supported content codings.
 final class ContentEncodingOptions {
@@ -16,6 +16,6 @@ final class ContentEncodingOptions {
   const ContentEncodingOptions({
     this.requestGzip = true,
     this.autoUncompress = true,
-    this.maxDecompressedBodyBytes = GzipContentEncodingDecompressor.defaultMaxDecompressedBodyBytes,
+    this.maxDecompressedBodyBytes = OhttpConstants.defaultMaxDecompressedBodyBytes,
   });
 }

@@ -9,6 +9,7 @@ import 'package:ohttp_dart/src/adapters/http/content_encoding/gzip/gzip_decompre
 import 'package:ohttp_dart/src/adapters/http/content_encoding/gzip/isolate_gzip_content_decompressor.dart';
 import 'package:ohttp_dart/src/adapters/http/http_header_names.dart';
 import 'package:ohttp_dart/src/exceptions.dart';
+import 'package:ohttp_dart/src/ohttp_constants.dart';
 import 'package:ohttp_dart/src/ohttp_data.dart';
 import 'package:test/test.dart';
 
@@ -146,15 +147,17 @@ void main() {
       expect((await decompressor.decompress(response)).body, <int>[8]);
     });
 
-    test('returns empty body without calling the decompressor when gzip body is empty', () async {
+    test('keeps the representation headers of a bodyless response', () async {
       final contentDecompressor = _RecordingDecompressor(result: Uint8List.fromList(<int>[1]));
       final decompressor = GzipContentEncodingDecompressor(gzipDecompressor: contentDecompressor);
-      final response = _response(headers: const [(HttpHeaderNames.contentEncoding, GzipContentCodingConstants.gzip)]);
+      final response = _response(
+        headers: const [
+          (HttpHeaderNames.contentEncoding, GzipContentCodingConstants.gzip),
+          (HttpHeaderNames.contentLength, '30'),
+        ],
+      );
 
-      final decompressed = await decompressor.decompress(response);
-
-      expect(decompressed.body, isEmpty);
-      expect(decompressed.headers, isEmpty);
+      expect(await decompressor.decompress(response), same(response));
       expect(contentDecompressor.calls, isEmpty);
     });
 
@@ -229,7 +232,7 @@ void main() {
 
     test('does not report an internal decompressor bug as a malformed payload', () async {
       final contentDecompressor = IsolateGzipContentDecompressor(
-        maxDecompressedBytes: GzipContentEncodingDecompressor.defaultMaxDecompressedBodyBytes,
+        maxDecompressedBytes: OhttpConstants.defaultMaxDecompressedBodyBytes,
         decompressor: const _ThrowingGzipDecompressor(),
       );
       addTearDown(contentDecompressor.dispose);
@@ -243,9 +246,7 @@ void main() {
       await expectLater(
         decompressor.decompress(response),
         throwsA(
-          isA<OhttpContentEncodingException>()
-              .having((e) => e.declaredContentCodings, 'declaredContentCodings', [GzipContentCodingConstants.gzip])
-              .having((e) => e.cause, 'cause', isA<StateError>()),
+          isA<OhttpDecompressorException>().having((e) => e.cause, 'cause', isA<StateError>()),
         ),
       );
     });
@@ -266,9 +267,9 @@ void main() {
       );
     });
 
-    test('propagates worker lifecycle errors unchanged', () async {
+    test('propagates decompressor failures unchanged', () async {
       final contentDecompressor = _RecordingDecompressor(
-        error: OhttpContentEncodingException('worker died', declaredContentCodings: const []),
+        error: const OhttpDecompressorException('worker died'),
       );
       final decompressor = GzipContentEncodingDecompressor(gzipDecompressor: contentDecompressor);
       final response = _response(
@@ -278,13 +279,7 @@ void main() {
 
       await expectLater(
         decompressor.decompress(response),
-        throwsA(
-          isA<OhttpContentEncodingException>().having(
-            (e) => e.declaredContentCodings,
-            'declaredContentCodings',
-            isEmpty,
-          ),
-        ),
+        throwsA(isA<OhttpDecompressorException>()),
       );
     });
 
@@ -324,7 +319,7 @@ void main() {
 
       await expectLater(
         decompressor.decompress(response),
-        throwsA(isA<OhttpContentEncodingException>()),
+        throwsA(isA<OhttpDecompressorException>()),
       );
     });
 
