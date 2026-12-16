@@ -1,3 +1,33 @@
+## 0.7.0
+
+### Added
+
+- gzip support in the `package:http` adapter. `OhttpHttpClient` and `OhttpHttpClient.create` accept
+  `contentEncodingOptions` (default `const ContentEncodingOptions()`), which adds `accept-encoding: gzip` to the
+  inner request and decodes gzip response bodies. A decoded response drops its `content-encoding` and
+  `content-length` headers.
+- `ContentEncodingOptions` with `requestGzip`, `autoUncompress`, and `maxDecompressedBodyBytes`. Both toggles
+  default to `true` and the limit defaults to 20 MiB (`OhttpConstants.defaultMaxDecompressedBodyBytes`), so gzip
+  handling is on unless a caller turns it off. A decoded body over the limit throws `OhttpSizeLimitException`.
+  Decoding runs on a lazily spawned worker isolate, so a large body does not block the caller's isolate.
+- `OhttpContentEncodingException`, thrown when a gzip body is malformed (`declaredContentCodings`, `cause`).
+- `OhttpDecompressorException`, thrown when the gzip decompressor itself cannot run: its worker failed to start
+  or exited, or the decompressor was disposed (`cause`).
+- A gzip check screen in the example app. It sends an editable key config, relay and target URL through
+  `OhttpHttpClient`, with switches for requesting gzip and decoding the response, then reports how the body
+  arrived.
+
+### Changed
+
+- `OhttpHttpClient.close()` is now idempotent and also releases the gzip decoder. A `send` after `close()` throws
+  a `ClientException` instead of reaching the session.
+- The example app sends requests through `OhttpHttpClient`, so its inner requests carry
+  `accept-encoding: gzip` and gzip response bodies are decoded before display.
+- The local gateway in `scripts/local_ohttp_gw` forwards the origin representation untouched: it no longer
+  requests gzip on the client's behalf and decodes it (`http.Transport.DisableCompression`).
+- The detailed reference moved out of `README.md` into `docs/reference.md`, which now covers the API,
+  configuration, errors, architecture, dependencies, and testing.
+
 ## 0.6.0
 
 ### Breaking changes

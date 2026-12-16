@@ -10,6 +10,7 @@ import 'package:ohttp_dart/http.dart';
 import 'package:ohttp_dart/ohttp_dart.dart';
 
 import 'src/compare_view.dart';
+import 'src/gzip_check_page.dart';
 import 'src/relays.dart';
 import 'src/log_entry.dart';
 import 'src/log_observer.dart';
@@ -29,6 +30,7 @@ class OhttpApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'OHTTP Flutter Example',
+      debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
         useMaterial3: true,
@@ -86,7 +88,7 @@ class _OhttpDemoPageState extends State<OhttpDemoPage>
   late http.Client _rawClient;
   late http.Client _directClient;
   late KeyConfigCache _cache;
-  late OhttpSession _session;
+  late OhttpHttpClient _client;
   String _authority = httpbinAuthority;
   String _selectedRelay = 'httpbin';
   bool _proxyEnabled = false;
@@ -116,11 +118,12 @@ class _OhttpDemoPageState extends State<OhttpDemoPage>
         ? localRelayTransport(_rawClient)
         : entry.transport(_rawClient);
     _cache = KeyConfigCache(transport: transport, observer: observer);
-    _session = OhttpSession(
+    final session = OhttpSession(
       transport: transport,
       cache: _cache,
       observer: observer,
     );
+    _client = OhttpHttpClient(session: session, closeWith: _rawClient);
   }
 
   // Accepts the self-signed cert generated at runtime by the local Go gateway.
@@ -148,7 +151,8 @@ class _OhttpDemoPageState extends State<OhttpDemoPage>
   }
 
   void _closeClients() {
-    _rawClient.close();
+    // Closing the OHTTP client releases its gzip worker and _rawClient.
+    _client.close();
     if (!identical(_directClient, _rawClient)) {
       _directClient.close();
     }
@@ -251,9 +255,28 @@ class _OhttpDemoPageState extends State<OhttpDemoPage>
 
   bool get _hasBody => _method != 'GET' && _bodyController.text.isNotEmpty;
 
-  Uint8List _ohttpBody() => _hasBody
-      ? Uint8List.fromList(utf8.encode(_bodyController.text))
-      : Uint8List(0);
+  /// Sends the selected method to [uri] through [client].
+  Future<http.Response> _sendRequest(
+    http.Client client,
+    Uri uri,
+    Map<String, String> headers,
+    String? body,
+  ) => switch (_method) {
+    'GET' => client.get(uri, headers: headers),
+    'POST' => client.post(uri, headers: headers, body: body),
+    'PUT' => client.put(uri, headers: headers, body: body),
+    'PATCH' => client.patch(uri, headers: headers, body: body),
+    'DELETE' => client.delete(uri, headers: headers, body: body),
+    _ => throw StateError('Unsupported method: $_method'),
+  };
+
+  /// Converts a client response into the model rendered by the response views.
+  OhttpResponseData _responseDataFrom(http.Response response) =>
+      OhttpResponseData(
+        statusCode: response.statusCode,
+        body: response.bodyBytes,
+        headers: response.headers.entries.map((e) => (e.key, e.value)).toList(),
+      );
 
   Future<void> _sendOhttp() async {
     setState(() {
@@ -263,30 +286,31 @@ class _OhttpDemoPageState extends State<OhttpDemoPage>
     });
 
     try {
-      final requestData = OhttpRequestData(
-        method: _method,
-        scheme: 'https',
-        authority: _authority,
-        path: _pathController.text,
-        headers: [
-          ('accept', 'application/json'),
-          if (_hasBody) ('content-type', 'application/json'),
-        ],
-        body: _ohttpBody(),
-      );
+      final uri = Uri.https(_authority, _pathController.text);
+      final headers = <String, String>{
+        'accept': 'application/json',
+        if (_hasBody) 'content-type': 'application/json',
+      };
+      final body = _hasBody ? _bodyController.text : null;
 
       final stopwatch = Stopwatch()..start();
-      final response = await _session.send(requestData);
+      final response = await _sendRequest(_client, uri, headers, body);
       stopwatch.stop();
+
+      final responseData = _responseDataFrom(response);
 
       if (!mounted) {
         return;
       }
       setState(() {
-        _ohttpResponse = response;
+        _ohttpResponse = responseData;
         _ohttpElapsed = stopwatch.elapsed;
       });
-      _addEntry(LogLevel.success, 'OHTTP', 'Done: HTTP ${response.statusCode}');
+      _addEntry(
+        LogLevel.success,
+        'OHTTP',
+        'Done: HTTP ${responseData.statusCode}',
+      );
     } catch (e) {
       _addEntry(LogLevel.error, 'OHTTP', 'ERROR: $e');
     } finally {
@@ -316,25 +340,10 @@ class _OhttpDemoPageState extends State<OhttpDemoPage>
       final body = _hasBody ? _bodyController.text : null;
 
       final stopwatch = Stopwatch()..start();
-      final response = switch (_method) {
-        'GET' => await _directClient.get(uri, headers: headers),
-        'POST' => await _directClient.post(uri, headers: headers, body: body),
-        'PUT' => await _directClient.put(uri, headers: headers, body: body),
-        'PATCH' => await _directClient.patch(uri, headers: headers, body: body),
-        'DELETE' => await _directClient.delete(
-          uri,
-          headers: headers,
-          body: body,
-        ),
-        _ => throw StateError('Unsupported method: $_method'),
-      };
+      final response = await _sendRequest(_directClient, uri, headers, body);
       stopwatch.stop();
 
-      final responseData = OhttpResponseData(
-        statusCode: response.statusCode,
-        body: response.bodyBytes,
-        headers: response.headers.entries.map((e) => (e.key, e.value)).toList(),
-      );
+      final responseData = _responseDataFrom(response);
 
       if (!mounted) {
         return;
@@ -385,6 +394,19 @@ class _OhttpDemoPageState extends State<OhttpDemoPage>
       appBar: AppBar(
         title: const Text('OHTTP Flutter Demo'),
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
+        actions: [
+          TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.onSurface,
+            ),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (context) => const GzipCheckPage(),
+              ),
+            ),
+            child: const Text('check gzip'),
+          ),
+        ],
       ),
       body: Padding(
         padding: const EdgeInsets.all(16),
